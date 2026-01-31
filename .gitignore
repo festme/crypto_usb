@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.env
+.venv
+venv/
+ENV/
+.env.*
+*.sqlite3
+*.log
+*.pot
+*.mo
+*.pyo
+*.pyd
+*.db
+*.DS_Store
+.idea/
+.vscode/
+*.swp
+# Secrets
+*.key
+*.pem
+*.crt
+*.p12
+*.env
+# Test outputs
+*.coverage
+htmlcov/
+.tox/
+.coverage*
+.cache
+.pytest_cache/
+# Jupyter
+.ipynb_checkpoints/
+# OS
+Thumbs.db
+.DS_Store
+# Other
+*.bak
+*.tmp
+*.orig
