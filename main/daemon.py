@@ -1,14 +1,64 @@
 """
 daemon.py — демон для автоматической расшифровки USB-накопителя при подключении
 """
-
 import time
+import logging
+import threading
+import pyudev
+logging.basicConfig(
+    level=logging.INFO,  # Уровень логирования (INFO, DEBUG и т.д.)
+    format="%(asctime)s [%(levelname)s] %(message)s",  # Формат сообщений
+    handlers=[
+        logging.StreamHandler(),  # Вывод в консоль
+        #logging.FileHandler("crypto_usb.log", encoding="utf-8")  # Лог в файл
+    ]
+)
+
+def decrypt_usb(action: str, device: pyudev.Device):
+    logging.info(f"[CryptoUSB] Расшифровка устройства {device.device_node}")
+    if action == 'add':
+        logging.info(f"[CryptoUSB] Устройство {device.device_node} расшифровывается...\n\n")
+    elif action == 'remove':
+        logging.info(f"[CryptoUSB] Устройство {device.device_node} АВАРИЙНО ОТКЛЮЧЕНО!\n\n")
+
+def user_input(stop_event: threading.Event):
+    """Отслеживает ввод пользователя для завершения программы."""
+    while not stop_event.is_set():
+        user_input = input("Введите 0 для завершения программы: \n\n")
+        if user_input.strip() == "0":
+            stop_event.set()
+            logging.info(" Завершение работы...\n\n")
+
+
+def monitor_usb(stop_event: threading.Event):
+    Context = pyudev.Context()
+    monitor = pyudev.Monitor.from_netlink(Context)
+    monitor.filter_by(subsystem='block')
+
+    for device in iter(monitor.poll, None):
+        if stop_event.is_set():
+            break
+        action = device.action
+        if action in ("add", "remove") and device.device_type == 'disk':
+            if device.get('ID_BUS') == 'usb':
+                if device.get('ID_USB_DRIVER'):
+                    decrypt_usb(action, device)
+
 
 def main():
-    print("[CryptoUSB] Демон запущен. Ожидание USB-устройств...")
-    while True:
-        # TODO: Реализовать обнаружение и расшифровку
-        time.sleep(5)
+    try:
+        stop_event = threading.Event()
+        input_thread = threading.Thread(target=user_input, args=(stop_event,))
+        input_thread.start()
+        logging.info(" Демон запущен. Ожидание USB-устройств...\n\n")
+        monitor_usb(stop_event)
+        input_thread.join()
+    except KeyboardInterrupt:
+        logging.info(" Завершение работы по сигналу прерывания...\n\n")
+        stop_event.set()
+    finally:
+        logging.info(" Демон остановлен.\n\n")
+        time.sleep(1)
 
 if __name__ == "__main__":
     main()
