@@ -5,9 +5,10 @@ import time
 import logging
 import threading
 import pyudev
+from db_cfg import init_db, close_db, get_setting_usb, set_setting_pass, update_setting_usb, update_setting_pass    
 logging.basicConfig(
-    level=logging.INFO,  # Уровень логирования (INFO, DEBUG и т.д.)
-    format="%(asctime)s [%(levelname)s] %(message)s",  # Формат сообщений
+    level=logging.INFO,  # Уровень логирования
+    format="%(asctime)s [%(levelname)s] %(message)s",  
     handlers=[
         logging.StreamHandler(),  # Вывод в консоль
         #logging.FileHandler("crypto_usb.log", encoding="utf-8")  # Лог в файл
@@ -28,6 +29,15 @@ def user_input(stop_event: threading.Event):
         if user_input.strip() == "0":
             stop_event.set()
             logging.info(" Завершение работы...\n\n")
+        elif user_input.strip() == "1":
+            pass_method = input("Введите метод шифрования (1 - простой, 0 - сложный): \n")
+            if pass_method in ("0", "1"):
+                update_setting_pass(int(pass_method))
+                logging.info(f" Метод шифрования обновлён на: {pass_method}\n\n")
+                # сгенерированный hex пароль с помощью фернет
+                
+            else:
+                logging.info(" Некорректный ввод метода шифрования. Попробуйте снова.\n\n")
 
 
 def monitor_usb(stop_event: threading.Event):
@@ -50,15 +60,21 @@ def main():
         stop_event = threading.Event()
         input_thread = threading.Thread(target=user_input, args=(stop_event,))
         input_thread.start()
-        logging.info(" Демон запущен. Ожидание USB-устройств...\n\n")
+        logging.info(" Демон запущен. Ожидание USB-устройств...\n")
+        logging.info("ваши настройки:\n")
+        init_db()
+        usb_id = get_setting_usb()
+        password = set_setting_pass()
+        logging.info(f"USB_ID: {usb_id}\n")
+        logging.info(f"PASSWORD METHOD: {password}\n\n")
         monitor_usb(stop_event)
         input_thread.join()
     except KeyboardInterrupt:
         logging.info(" Завершение работы по сигналу прерывания...\n\n")
-        stop_event.set()
+        stop_event.set()  
     finally:
         logging.info(" Демон остановлен.\n\n")
         time.sleep(1)
-
+        close_db()
 if __name__ == "__main__":
     main()
