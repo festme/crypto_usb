@@ -1,0 +1,70 @@
+"""
+db_cfg.py — работа с базой данных конфигурации
+"""
+import sqlite3
+from pathlib import Path
+from typing import Optional
+
+# Путь к БД в корне проекта
+DB_PATH = Path(__file__).parent.parent / 'config.db'
+
+# Глобальное подключение (создается один раз при импорте)
+db: sqlite3.Connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+db.row_factory = sqlite3.Row  # Доступ к полям по имени
+cur: sqlite3.Cursor = db.cursor()
+
+
+def init_db() -> None:
+    """Инициализация БД и создание дефолтной записи, если её нет."""
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS settings (
+        USB_ID INTEGER,
+        PASSWORD INTEGER DEFAULT 0
+    )
+    ''')
+    
+    # Проверяем, есть ли хотя бы одна запись
+    cur.execute("SELECT COUNT(*) FROM settings")
+    count = cur.fetchone()[0]
+    
+    # Если записей нет, создаём дефолтную
+    if count == 0:
+        cur.execute("INSERT INTO settings (USB_ID, PASSWORD) VALUES (NULL, 0)")
+    
+    db.commit()
+
+
+def get_setting_usb() -> Optional[str]:
+    """Получает USB_ID из настроек."""
+    cur.execute("SELECT USB_ID FROM settings LIMIT 1")
+    result = cur.fetchone()
+    return result[0] if result else None
+
+
+def get_setting_pass() -> Optional[int]:
+    """Получает метод пароля из настроек."""
+    cur.execute("SELECT PASSWORD FROM settings LIMIT 1")
+    result = cur.fetchone()
+    return result[0] if result else None
+
+
+def update_setting_usb(usb_id: str) -> None:
+    """Обновляет USB_ID в настройках."""
+    cur.execute("UPDATE settings SET USB_ID = ? WHERE id = 1", (usb_id,))
+    db.commit()
+
+
+def update_setting_pass(password: int) -> None:
+    """Обновляет метод пароля в настройках."""
+    cur.execute("UPDATE settings SET PASSWORD = ? WHERE id = 1", (password,))
+    db.commit()
+
+
+def close_db() -> None:
+    """Закрывает подключение к БД."""
+    db.commit()  # Сохраняем изменения перед закрытием
+    db.close()
+
+
+
+

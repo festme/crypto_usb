@@ -5,7 +5,7 @@ import time
 import logging
 import threading
 import pyudev
-from db_cfg import init_db, close_db, get_setting_usb, set_setting_pass, update_setting_usb, update_setting_pass    
+from db_config.db_cfg import init_db, close_db, get_setting_usb, get_setting_pass, update_setting_usb, update_setting_pass    
 logging.basicConfig(
     level=logging.INFO,  # Уровень логирования
     format="%(asctime)s [%(levelname)s] %(message)s",  
@@ -25,11 +25,11 @@ def decrypt_usb(action: str, device: pyudev.Device):
 def user_input(stop_event: threading.Event):
     """Отслеживает ввод пользователя для завершения программы."""
     while not stop_event.is_set():
-        user_input = input("Введите 0 для завершения программы: \n\n")
-        if user_input.strip() == "0":
+        user_command = input("Введите 0 для завершения программы: \n\n")
+        if user_command.strip() == "0":
             stop_event.set()
             logging.info(" Завершение работы...\n\n")
-        elif user_input.strip() == "1":
+        elif user_command.strip() == "1":
             pass_method = input("Введите метод шифрования (1 - простой, 0 - сложный): \n")
             if pass_method in ("0", "1"):
                 update_setting_pass(int(pass_method))
@@ -64,7 +64,7 @@ def main():
         logging.info("ваши настройки:\n")
         init_db()
         usb_id = get_setting_usb()
-        password = set_setting_pass()
+        password = get_setting_pass()
         logging.info(f"USB_ID: {usb_id}\n")
         logging.info(f"PASSWORD METHOD: {password}\n\n")
         monitor_usb(stop_event)
