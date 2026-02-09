@@ -56,7 +56,7 @@ def update_setting_usb(usb_id: str) -> None:
 
 def update_setting_pass(password: int) -> None:
     """Обновляет метод пароля в настройках."""
-    cur.execute("UPDATE settings SET PASSWORD = ? WHERE id = 1", (password,))
+    cur.execute("UPDATE settings SET PASSWORD = ?", (password,))  # Убрал лишний id
     db.commit()
 
 

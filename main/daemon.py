@@ -1,11 +1,34 @@
 """
 daemon.py — демон для автоматической расшифровки USB-накопителя при подключении
 """
+import os
 import time
 import logging
 import threading
 import pyudev
-from db_config.db_cfg import init_db, close_db, get_setting_usb, get_setting_pass, update_setting_usb, update_setting_pass    
+import sys
+from pathlib import Path
+ 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+try:
+    from db_config.db_cfg import (
+        init_db,
+        close_db,
+        get_setting_usb,
+        get_setting_pass,
+        update_setting_usb,
+        update_setting_pass,
+    )
+except Exception as e:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+    logging.error(f"Failed to import db_config.db_cfg: {e}")
+    raise SystemExit(1)
 logging.basicConfig(
     level=logging.INFO,  # Уровень логирования
     format="%(asctime)s [%(levelname)s] %(message)s",  
@@ -25,19 +48,59 @@ def decrypt_usb(action: str, device: pyudev.Device):
 def user_input(stop_event: threading.Event):
     """Отслеживает ввод пользователя для завершения программы."""
     while not stop_event.is_set():
-        user_command = input("Введите 0 для завершения программы: \n\n")
+        user_command = input("Введите 0 для завершения программы: \n"
+                             "Введите 1 для изменения метода шифрования: \n"
+                             "Введите 2 для создания ключа шифрования: \n"
+                             "Введите 3 для изменения USB_ID: \n"
+                            )
         if user_command.strip() == "0":
             stop_event.set()
-            logging.info(" Завершение работы...\n\n")
+            logging.info(" \nЗавершение работы...\n\n")
         elif user_command.strip() == "1":
-            pass_method = input("Введите метод шифрования (1 - простой, 0 - сложный): \n")
-            if pass_method in ("0", "1"):
-                update_setting_pass(int(pass_method))
-                logging.info(f" Метод шифрования обновлён на: {pass_method}\n\n")
-                # сгенерированный hex пароль с помощью фернет
-                
+            # Показываем текущие настройки
+            current_pass = get_setting_pass()
+            if current_pass == "1":
+                logging.info(f"Текущий метод шифрования: ПРОСТОЙ (0 - сложный, 1 - простой)\n")
             else:
-                logging.info(" Некорректный ввод метода шифрования. Попробуйте снова.\n\n")
+                logging.info(f"Текущий метод шифрования: СЛОЖНЫЙ (0 - сложный, 1 - простой)\n")
+            
+            # Запрашиваем новый метод
+            pass_method = input("Введите новый метод (0/1): ").strip()
+            
+            if pass_method in ("0", "1"):
+                update_setting_pass(int(pass_method))  # Преобразуем в int!
+                logging.info(f"✓ Метод шифрования изменён на: {pass_method}\n\n")
+            else:
+                logging.info("✗ Некорректный ввод. Попробуй снова.\n\n")
+        elif user_command.strip() == "2":
+            from main.key_gen import key_gen_hex
+            new_key = key_gen_hex()
+            result = key_exists()
+            if result:
+                logging.info(" Ключ уже существует. Создание нового ключа перезапишет существующий.\n")
+                confirm = input("Вы уверены, что хотите создать новый ключ? (y/Enter): \n")
+                if confirm.lower() not in ('y', ''):
+                    logging.info(" Операция создания ключа отменена.\n\n")
+                    continue
+                else:
+                    logging.info(" Создание нового ключа...\n")
+                    key_path = PROJECT_ROOT / "key.txt"
+                    if result:
+                        with open(key_path, "w", encoding="utf-8") as key_file:
+                            new_ket = key_gen_hex()
+                            key_file.write(new_key)
+                    logging.info(" Новый ключ создан и сохранён в key.txt\n\n")
+            else:
+                logging.info(" Создание нового ключа...\n")
+                key_path = PROJECT_ROOT / "key.txt"
+                with open(key_path, "w+", encoding="utf-8") as key_file:
+                    new_ket = key_gen_hex()
+                    key_file.write(new_key)
+                logging.info(" Новый ключ создан и сохранён в key.txt\n\n")
+                    
+            
+
+        
 
 
 def monitor_usb(stop_event: threading.Event):
@@ -54,6 +117,10 @@ def monitor_usb(stop_event: threading.Event):
                 if device.get('ID_USB_DRIVER'):
                     decrypt_usb(action, device)
 
+def key_exists():
+    """Проверяет наличие ключа шифрования в корне проекта."""
+    key_path = PROJECT_ROOT / "key.txt"
+    return key_path.exists()
 
 def main():
     try:
