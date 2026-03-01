@@ -1,8 +1,6 @@
 """
 daemon.py — демон для автоматической расшифровки USB-накопителя при подключении
 """
-import os
-import time
 import logging
 import threading
 import pyudev
@@ -87,30 +85,46 @@ def user_input(stop_event: threading.Event):
                     key_path = PROJECT_ROOT / "key.txt"
                     if result:
                         with open(key_path, "w", encoding="utf-8") as key_file:
-                            new_ket = key_gen_hex()
+                            new_key = key_gen_hex()
                             key_file.write(new_key)
                     logging.info(" Новый ключ создан и сохранён в key.txt\n\n")
             else:
                 logging.info(" Создание нового ключа...\n")
                 key_path = PROJECT_ROOT / "key.txt"
                 with open(key_path, "w+", encoding="utf-8") as key_file:
-                    new_ket = key_gen_hex()
+                    new_key = key_gen_hex()
                     key_file.write(new_key)
                 logging.info(" Новый ключ создан и сохранён в key.txt\n\n")
-                    
-            
+        elif user_command.strip() == "3":
+            udbs_id = get_setting_usb()
+            if udbs_id:
+                logging.info(f"Текущий USB_ID: {udbs_id}\n")
+                new_usb_id = input("Введите новый USB_ID или нажмите ENTER для сброса: ").strip()
+            else:
+                logging.info("Текущий USB_ID: НЕ УСТАНОВЛЕН\n")
+                new_usb_id = input("Введите новый USB_ID (или нажмите ENTER для сброса): ").strip()
+            if new_usb_id:
+                update_setting_usb(new_usb_id)
+                logging.info(f"✓ USB_ID изменён на: {new_usb_id}\n\n")
+            else:
+                update_setting_usb(None)  # Сброс USB_ID
+                logging.info("✓ USB_ID сброшен (устройство будет распознано по другим параметрам)\n\n")
 
         
 
 
 def monitor_usb(stop_event: threading.Event):
-    Context = pyudev.Context()
-    monitor = pyudev.Monitor.from_netlink(Context)
+    """Мониторинг USB-устройств с таймаутом для быстрого завершения."""
+    context = pyudev.Context()
+    monitor = pyudev.Monitor.from_netlink(context)
     monitor.filter_by(subsystem='block')
+    monitor.start()
 
-    for device in iter(monitor.poll, None):
-        if stop_event.is_set():
-            break
+    while not stop_event.is_set():
+        # таймаут 1 сек — если нет события, проверяем stop_event
+        device = monitor.poll(timeout=1)
+        if device is None:
+            continue
         action = device.action
         if action in ("add", "remove") and device.device_type == 'disk':
             if device.get('ID_BUS') == 'usb':
@@ -125,23 +139,30 @@ def key_exists():
 def main():
     try:
         stop_event = threading.Event()
-        input_thread = threading.Thread(target=user_input, args=(stop_event,))
+
+        input_thread = threading.Thread(target=user_input, args=(stop_event,), daemon=True)
         input_thread.start()
-        logging.info(" Демон запущен. Ожидание USB-устройств...\n")
+
+        # monitor тоже в отдельном потоке, чтобы не блокировать main
+        monitor_thread = threading.Thread(target=monitor_usb, args=(stop_event,), daemon=True)
+        monitor_thread.start()
+
+        logging.info(" Демон запущен. Ожидание USB устройств...\n")
         logging.info("ваши настройки:\n")
         init_db()
         usb_id = get_setting_usb()
         password = get_setting_pass()
         logging.info(f"USB_ID: {usb_id}\n")
         logging.info(f"PASSWORD METHOD: {password}\n\n")
-        monitor_usb(stop_event)
-        input_thread.join()
+
+        # просто ждём сигнала завершения
+        stop_event.wait()
+
     except KeyboardInterrupt:
-        logging.info(" Завершение работы по сигналу прерывания...\n\n")
-        stop_event.set()  
+        logging.info("Завершение работы по сигналу прерывания\n\n")
+        stop_event.set()
     finally:
         logging.info(" Демон остановлен.\n\n")
-        time.sleep(1)
         close_db()
 if __name__ == "__main__":
     main()

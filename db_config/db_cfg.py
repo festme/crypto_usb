@@ -40,6 +40,13 @@ def get_setting_usb() -> Optional[str]:
     result = cur.fetchone()
     return result[0] if result else None
 
+def get_check_usb_valid(usb_id: int) -> None:
+    valid_usb = get_check_usb_valid
+    if usb_id:
+        return True
+    else:
+        return False
+
 
 def get_setting_pass() -> Optional[int]:
     """Получает метод пароля из настроек."""
@@ -50,7 +57,7 @@ def get_setting_pass() -> Optional[int]:
 
 def update_setting_usb(usb_id: str) -> None:
     """Обновляет USB_ID в настройках."""
-    cur.execute("UPDATE settings SET USB_ID = ? WHERE id = 1", (usb_id,))
+    cur.execute("UPDATE settings SET USB_ID = ?", (usb_id,))
     db.commit()
 
 
