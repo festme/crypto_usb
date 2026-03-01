@@ -3,13 +3,17 @@ daemon.py — демон для автоматической расшифров�
 """
 import logging
 import threading
-import pyudev
 import sys
 from pathlib import Path
-from udev_info import get_check_usb_valid
+
+import pyudev
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from udev_info import validate_usb_device
+
 
 try:
     from db_config.db_cfg import (
@@ -45,19 +49,32 @@ def decrypt_usb(action: str, device: pyudev.Device):
 
 def user_input(stop_event: threading.Event):
     """Отслеживает ввод пользователя для завершения программы."""
+    print(
+        "\n=== Меню ===\n"
+        "  0 — завершить программу\n"
+        "  1 — изменить метод шифрования\n"
+        "  2 — создать ключ шифрования\n"
+        "  3 — изменить USB_ID\n"
+        "  ? — показать меню снова\n"
+    )
     while not stop_event.is_set():
-        user_command = input("Введите 0 для завершения программы: \n"
-                             "Введите 1 для изменения метода шифрования: \n"
-                             "Введите 2 для создания ключа шифрования: \n"
-                             "Введите 3 для изменения USB_ID: \n"
-                            )
-        if user_command.strip() == "0":
+        user_command = input("> ").strip()
+        if user_command == "?":
+            print(
+                "\n=== Меню ===\n"
+                "  0 — завершить программу\n"
+                "  1 — изменить метод шифрования\n"
+                "  2 — создать ключ шифрования\n"
+                "  3 — изменить USB_ID\n"
+                "  ? — показать меню снова\n"
+            )
+        elif user_command == "0":
             stop_event.set()
-            logging.info(" \nЗавершение работы...\n\n")
-        elif user_command.strip() == "1":
+            logging.info("Завершение работы...")
+        elif user_command == "1":
             # Показываем текущие настройки
             current_pass = get_setting_pass()
-            if current_pass == "1":
+            if current_pass == 1:
                 logging.info(f"Текущий метод шифрования: ПРОСТОЙ (0 - сложный, 1 - простой)\n")
             else:
                 logging.info(f"Текущий метод шифрования: СЛОЖНЫЙ (0 - сложный, 1 - простой)\n")
@@ -70,8 +87,8 @@ def user_input(stop_event: threading.Event):
                 logging.info(f"✓ Метод шифрования изменён на: {pass_method}\n\n")
             else:
                 logging.info("✗ Некорректный ввод. Попробуй снова.\n\n")
-        elif user_command.strip() == "2":
-            from main.key_gen import key_gen_hex
+        elif user_command == "2":
+            from key_gen import key_gen_hex
             new_key = key_gen_hex()
             result = key_exists()
             if result:
@@ -95,33 +112,48 @@ def user_input(stop_event: threading.Event):
                     new_key = key_gen_hex()
                     key_file.write(new_key)
                 logging.info(" Новый ключ создан и сохранён в key.txt\n\n")
-        elif user_command.strip() == "3":
-            udbs_id = get_setting_usb()
-            if udbs_id:
-                logging.info(f"Текущий USB_ID: {udbs_id}\n")
-                new_usb_id = input("Введите новый USB_ID или нажмите ENTER для сброса: ").strip()
+        elif user_command == "3":
+            from udev_info import get_connected_usb_devices
+            current_id = get_setting_usb()
+            logging.info(f"Текущий USB_ID: {current_id or 'НЕ УСТАНОВЛЕН'}")
+
+            # Показываем подключённые USB для удобного выбора
+            connected = get_connected_usb_devices()
+            if connected:
+                logging.info("Подключённые USB-устройства:")
+                for i, (fp, desc) in enumerate(connected, start=1):
+                    logging.info(f"  {i}. {desc}")
+                    logging.info(f"     fingerprint: {fp}")
+                choice = input(
+                    "Введите номер устройства для регистрации,\n"
+                    "свой USB_ID вручную, или ENTER для сброса: "
+                ).strip()
+                if choice.isdigit() and 1 <= int(choice) <= len(connected):
+                    new_usb_id = connected[int(choice) - 1][0]
+                else:
+                    new_usb_id = choice  # ручной ввод или пустая строка
             else:
-                logging.info("Текущий USB_ID: НЕ УСТАНОВЛЕН\n")
-                new_usb_id = input("Введите новый USB_ID (или нажмите ENTER для сброса): ").strip()
+                logging.info("Нет подключённых USB-устройств. Подключи флешку и попробуй снова.")
+                new_usb_id = input("Или введи USB_ID вручную (ENTER для сброса): ").strip()
+
             if new_usb_id:
                 update_setting_usb(new_usb_id)
-                logging.info(f"✓ USB_ID изменён на: {new_usb_id}\n\n")
+                logging.info(f"✓ USB_ID изменён на: {new_usb_id}")
             else:
-                update_setting_usb(None)  # Сброс USB_ID
-                logging.info("✓ USB_ID сброшен (устройство будет распознано по другим параметрам)\n\n")
+                update_setting_usb(None)
+                logging.info("✓ USB_ID сброшен")
 
         
 
 
 def monitor_usb(stop_event: threading.Event):
-    """Мониторинг USB-устройств с таймаутом для быстрого завершения."""
+    """Мониторинг USB-устройств."""
     context = pyudev.Context()
     monitor = pyudev.Monitor.from_netlink(context)
     monitor.filter_by(subsystem='block')
     monitor.start()
 
     while not stop_event.is_set():
-        # таймаут 1 сек — если нет события, проверяем stop_event
         device = monitor.poll(timeout=1)
         if device is None:
             continue
@@ -129,7 +161,7 @@ def monitor_usb(stop_event: threading.Event):
         if action in ("add", "remove") and device.device_type == 'disk':
             if device.get('ID_BUS') == 'usb':
                 if device.get('ID_USB_DRIVER'):
-                    get_check_usb_valid()
+                    validate_usb_device(device)
 
 def key_exists():
     """Проверяет наличие ключа шифрования в корне проекта."""
@@ -138,6 +170,8 @@ def key_exists():
 
 def main():
     try:
+        init_db()  # БД должна быть готова до старта потоков
+
         stop_event = threading.Event()
 
         input_thread = threading.Thread(target=user_input, args=(stop_event,), daemon=True)
@@ -147,19 +181,18 @@ def main():
         monitor_thread = threading.Thread(target=monitor_usb, args=(stop_event,), daemon=True)
         monitor_thread.start()
 
-        logging.info(" Демон запущен. Ожидание USB устройств...\n")
-        logging.info("ваши настройки:\n")
-        init_db()
+        logging.info(" Демон запущен. Ожидание USB устройств...")
+        logging.info("ваши настройки:")
         usb_id = get_setting_usb()
         password = get_setting_pass()
-        logging.info(f"USB_ID: {usb_id}\n")
-        logging.info(f"PASSWORD METHOD: {password}\n\n")
+        logging.info(f"USB_ID: {usb_id}")
+        logging.info(f"PASSWORD METHOD: {password}")
 
         # просто ждём сигнала завершения
         stop_event.wait()
 
     except KeyboardInterrupt:
-        logging.info("Завершение работы по сигналу прерывания\n\n")
+        logging.info("Завершение работы по сигналу прерывания")
         stop_event.set()
     finally:
         logging.info(" Демон остановлен.\n\n")

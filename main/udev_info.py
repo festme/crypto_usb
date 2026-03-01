@@ -1,28 +1,81 @@
-# этот файл служит обработчиком юсб девайсов - инфа о юсб девайсе и позже передача данных в с++ код
+"""
+udev_info.py — обработчик USB-устройств: получение информации и валидация
+"""
 import logging
 from pathlib import Path
 import sys
+
+import pyudev
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import pyudev
-from db_config.db_cfg import get_check_usb_valid
+from db_config.db_cfg import get_check_usb_valid, update_setting_usb
 
-def valibale_usb() -> None:
+
+def get_connected_usb_devices() -> list[tuple[str, str]]:
+    """Возвращает список подключённых USB-дисков с их fingerprint.
+
+    Returns:
+        Список кортежей (fingerprint, описание) для каждого USB-диска.
+    """
     context = pyudev.Context()
-    monitor = pyudev.Monitor.from_netlink(context)
-    monitor.filter_by(subsystem='block')
-    monitor.start()
-    usb_device = monitor.poll()
-    # check usb
-    new_usb = usb_device.device_node
-    true_usb = get_check_usb_valid(new_usb)
-    if true_usb:
-        logging.info(f"Valid USB device detected: {new_usb}")
+    devices = []
+    for device in context.list_devices(subsystem='block', DEVTYPE='disk'):
+        if device.get('ID_BUS') != 'usb':
+            continue
+        fingerprint = build_usb_fingerprint(device)
+        model = device.get('ID_MODEL', 'Unknown')
+        node = device.device_node or ''
+        devices.append((fingerprint, f"{model} ({node})"))
+    return devices
+
+
+def build_usb_fingerprint(device: pyudev.Device) -> str:
+    """Строит уникальный отпечаток USB-устройства из нескольких полей.
+
+    Args:
+        device: Объект устройства pyudev.
+
+    Returns:
+        Строка-отпечаток вида 'VID:PID:SERIAL' или fallback на device_node.
+    """
+    vendor_id  = device.get('ID_VENDOR_ID', '')   # например: 058f
+    model_id   = device.get('ID_MODEL_ID', '')    # например: 6387
+    serial     = device.get('ID_SERIAL_SHORT', '') # серийник без имени модели
+
+    if vendor_id and model_id:
+        # Формат: VID:PID:SERIAL — максимально уникален
+        return f"{vendor_id}:{model_id}:{serial}"
+
+    # Fallback если udev не отдал VID/PID
+    return device.get('ID_SERIAL') or device.device_node
+
+
+def validate_usb_device(device: pyudev.Device) -> bool:
+    """Валидирует подключённое USB-устройство по сохранённому USB_ID.
+
+    Args:
+        device: Объект устройства pyudev, полученный из монитора.
+
+    Returns:
+        True если устройство валидно, False иначе.
+    """
+    # Используем build_usb_fingerprint для получения уникального идентификатора
+    usb_id = build_usb_fingerprint(device)
+    is_valid = get_check_usb_valid(usb_id)
+
+    if is_valid:
+        logging.info(f"✓ Вставленно валидное USB-устройство: {usb_id}")
     else:
-        logging.warning(f"Invalid USB device detected: {new_usb}")
-        logging.info(f"ID: {usb_device.id}")
-        logging.info(f"Model: {usb_device.model}")
-        logging.info(f"Serial: {usb_device.serial}")
+        logging.warning(f"✗ Невалидное USB-устройство: {usb_id}")
+        logging.info(f"  ID_MODEL        : {device.get('ID_MODEL')}")
+        logging.info(f"  USB_FINGERPRINT : {usb_id}")
+        logging.info("  → Используй пункт меню '3' чтобы зарегистрировать это устройство")
+
+    if device.action == 'remove':
+        logging.info(f"  → Устройство {usb_id} было АВАРИЙНО ОТКЛЮЧЕННО")
+        logging.info("   USB-флешка НЕ ЗАШИФРОВАННА")
+
+    return is_valid

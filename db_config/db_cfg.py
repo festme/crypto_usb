@@ -18,7 +18,7 @@ def init_db() -> None:
     """Инициализация БД и создание дефолтной записи, если её нет."""
     cur.execute('''
     CREATE TABLE IF NOT EXISTS settings (
-        USB_ID INTEGER,
+        USB_ID TEXT,
         PASSWORD INTEGER DEFAULT 0
     )
     ''')
@@ -40,7 +40,15 @@ def get_setting_usb() -> Optional[str]:
     result = cur.fetchone()
     return result[0] if result else None
 
-def get_check_usb_valid(usb_id: int) -> None:
+def get_check_usb_valid(usb_id: str) -> bool:
+    """Проверяет, совпадает ли usb_id с сохранённым в БД.
+
+    Args:
+        usb_id: Идентификатор проверяемого USB-устройства.
+
+    Returns:
+        True если usb_id совпадает с сохранённым, иначе False.
+    """
     valid_usb = get_setting_usb()
     return valid_usb == usb_id
 
@@ -52,7 +60,7 @@ def get_setting_pass() -> Optional[int]:
     return result[0] if result else None
 
 
-def update_setting_usb(usb_id: str) -> None:
+def update_setting_usb(usb_id: Optional[str]) -> None:
     """Обновляет USB_ID в настройках."""
     cur.execute("UPDATE settings SET USB_ID = ?", (usb_id,))
     db.commit()
@@ -60,7 +68,7 @@ def update_setting_usb(usb_id: str) -> None:
 
 def update_setting_pass(password: int) -> None:
     """Обновляет метод пароля в настройках."""
-    cur.execute("UPDATE settings SET PASSWORD = ?", (password,))  # Убрал лишний id
+    cur.execute("UPDATE settings SET PASSWORD = ?", (password,))
     db.commit()
 
 
