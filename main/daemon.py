@@ -6,7 +6,7 @@ import threading
 import pyudev
 import sys
 from pathlib import Path
- 
+from udev_info import get_check_usb_valid
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -129,7 +129,7 @@ def monitor_usb(stop_event: threading.Event):
         if action in ("add", "remove") and device.device_type == 'disk':
             if device.get('ID_BUS') == 'usb':
                 if device.get('ID_USB_DRIVER'):
-                    decrypt_usb(action, device)
+                    get_check_usb_valid()
 
 def key_exists():
     """Проверяет наличие ключа шифрования в корне проекта."""

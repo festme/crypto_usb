@@ -41,11 +41,8 @@ def get_setting_usb() -> Optional[str]:
     return result[0] if result else None
 
 def get_check_usb_valid(usb_id: int) -> None:
-    valid_usb = get_check_usb_valid
-    if usb_id:
-        return True
-    else:
-        return False
+    valid_usb = get_setting_usb()
+    return valid_usb == usb_id
 
 
 def get_setting_pass() -> Optional[int]:
