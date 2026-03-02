@@ -13,7 +13,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from db_config.db_cfg import get_password_setting, update_password_setting
-from udev_info import status_valid_usb, validate_usb_device
+from udev_info import (
+    encrypted_valid_usb,
+    status_valid_usb,
+    validate_usb_device,
+    decrypt_usb,
+    get_device_by_fingerprint,
+)
+from key_utils import get_key, key_exists
 
 
 try:
@@ -42,12 +49,7 @@ logging.basicConfig(
     ]
 )
 
-def decrypt_usb(action: str, device: pyudev.Device):
-    logging.info(f"→ [CryptoUSB] Расшифровка устройства {device.device_node}")
-    if action == 'add':
-        logging.info(f"→ [CryptoUSB] Устройство {device.device_node} расшифровывается...\n\n")
-    elif action == 'remove':
-        logging.info(f"[CryptoUSB] Устройство {device.device_node} АВАРИЙНО ОТКЛЮЧЕНО!\n\n")
+
 
 def user_input(stop_event: threading.Event):
     """Отслеживает ввод пользователя для завершения программы."""
@@ -59,6 +61,8 @@ def user_input(stop_event: threading.Event):
                 "  3 — создать ключ шифрования\n"
                 "  4 — изменить USB_ID\n"
                 "  5 — изменить настройку показа пароля\n"
+                "  6 — зашифровать USB-накопитель\n"
+                "  7 — расшифровать USB-накопитель\n"
                 "  ? — показать меню снова\n"
     )
     while not stop_event.is_set():
@@ -76,6 +80,8 @@ def user_input(stop_event: threading.Event):
                 "  3 — создать ключ шифрования\n"
                 "  4 — изменить USB_ID\n"
                 "  5 — изменить настройку показа пароля\n"
+                "  6 — зашифровать USB-накопитель\n"
+                "  7 — расшифровать USB-накопитель\n"
                 "  ? — показать меню снова\n"
             )
         elif user_command == "0":
@@ -167,13 +173,41 @@ def user_input(stop_event: threading.Event):
         elif user_command == "5":
             # FIX: логика настройки показа пароля перенесена в правильный блок
             password_setting = get_password_setting()
-            logging.info(f"→ Текущая настройка показа пароля: {password_setting}")
+            if password_setting == 1:
+                logging.info(f"→ Текущая настройка показа пароля: ПОКАЗЫВАТЬ ПАРОЛЬ (1)")
+            else:
+                logging.info("→ Текущая настройка показа пароля: НЕ ПОКАЗЫВАТЬ ПАРОЛЬ (0)")
             current_setting = input("Введите новую настройку показа пароля (0/1): ").strip()
             if current_setting in ("0", "1"):
-                update_password_setting(int(current_setting))
-                logging.info(f"✓ Настройка показа пароля изменена на: {current_setting}")
+                approved = input("Подтвердите изменение настройки показа пароля. Это снизит вашу безопасность (y/n): ").strip().lower()
+                if approved == "y" or approved == "":
+                    update_password_setting(int(current_setting))
+                    logging.info(f"✓ Настройка показа пароля изменена на: {current_setting}")
+                else:
+                    logging.info("✗ Изменение настройки показа пароля отменено.\n\n")
             else:
                 logging.info("✗ Некорректный ввод. Попробуй снова.\n\n")
+        elif user_command == "6":
+            usb_id = get_setting_usb()
+            if not usb_id:
+                logging.info("✗ USB_ID не установлен. Сначала установите USB_ID.\n\n")
+                continue
+            device = get_device_by_fingerprint(usb_id)
+            if not device:
+                logging.info("✗ USB-устройство не найдено. Подключи флешку и попробуй снова.\n\n")
+                continue
+            encrypted_valid_usb(device, get_key())
+        elif user_command == "7":
+            usb_id = get_setting_usb()
+            if not usb_id:
+                logging.info("✗ USB_ID не установлен. Сначала установите USB_ID.\n\n")
+                continue
+            device = get_device_by_fingerprint(usb_id)
+            if not device:
+                logging.info("✗ USB-устройство не найдено. Подключи флешку и попробуй снова.\n\n")
+                continue
+            decrypt_usb(device, get_key())
+        
 
 def monitor_usb(stop_event: threading.Event):
     """Мониторинг USB-устройств."""
@@ -191,11 +225,7 @@ def monitor_usb(stop_event: threading.Event):
             if device.get('ID_BUS') == 'usb':
                 if device.get('ID_USB_DRIVER'):
                     validate_usb_device(device)
-
-def key_exists():
-    """Проверяет наличие ключа шифрования в корне проекта."""
-    key_path = PROJECT_ROOT / "key.txt"
-    return key_path.exists()
+                    decrypt_usb(device, get_key())
 
 def mask_secret(value: str, n: int = 6) -> str:
     """Маскирует секрет, показывая только первые и последние n символов.
@@ -242,12 +272,6 @@ def main():
     finally:
         logging.info(" Демон остановлен.\n\n")
         close_db()
-
-def get_key() -> None:
-    key_path = PROJECT_ROOT / "key.txt"
-    with open(key_path, "r", encoding="utf-8") as f:
-        key = f.read().strip()
-    return key
 
 if __name__ == "__main__":
     main()

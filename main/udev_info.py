@@ -6,9 +6,12 @@ from pathlib import Path
 from dataclasses import dataclass
 import sys
 import pyudev
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from key_utils import get_key
 from db_config.db_cfg import get_check_usb_valid, get_password_setting, get_setting_pass
 
 def get_connected_usb_devices() -> list[tuple[str, str]]:
@@ -27,6 +30,25 @@ def get_connected_usb_devices() -> list[tuple[str, str]]:
         node = device.device_node or ''
         devices.append((fingerprint, f"{model} ({node})"))
     return devices
+
+
+def get_device_by_fingerprint(fingerprint: str) -> "pyudev.Device | None":
+    """Ищет подключённое USB-устройство по его fingerprint.
+
+    Args:
+        fingerprint: Строка вида 'VID:PID:SERIAL'.
+
+    Returns:
+        Объект pyudev.Device если найдено, иначе None.
+    """
+    context = pyudev.Context()
+    for device in context.list_devices(subsystem='block', DEVTYPE='disk'):
+        if device.get('ID_BUS') != 'usb':
+            continue
+        if build_usb_fingerprint(device) == fingerprint:
+            return device
+    return None
+
 
 def build_usb_fingerprint(device: pyudev.Device) -> str:
     """Строит уникальный отпечаток USB-устройства из нескольких полей.
@@ -83,7 +105,7 @@ class UsbCryptoPayload:
     method: int             # 0 или 1 — метод шифрования
     action: str             # "encrypt" / "decrypt
 
-def encrypted_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
+def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
     """Функция для обработки зашифрованного USB-устройства."""
     logging.info("  → Процесс зашифровки USB-устройства начат.")
     
@@ -101,10 +123,38 @@ def encrypted_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
 
     logging.info(f"  → USB-устройство {finger_print} готово к шифрованию")
     password_setting = get_password_setting()
-    if password_setting is not None:
-        logging.info(f"  → ВАШ ПАРОЛЬ: {get_setting_pass()}\n")
+    if password_setting == 1:
+        logging.info(f"  → ВАШ ПАРОЛЬ: {get_key()}\n")
     else:
-        logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '4' в меню для изменения)\n")
+        logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
+    logging.info(f"  → device_node : {payload.device_node}")
+    logging.info(f"  → fingerprint : {payload.fingerprint}")
+    logging.info(f"  → method      : {payload.method}")
+    logging.info(f"  → action      : {payload.action}")
+
+    return payload
+
+def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
+    logging.info("  → Процесс расшифровки USB-устройства начат.")
+    
+
+    finger_print = build_usb_fingerprint(device)
+    method = get_setting_pass() or 0
+
+    payload = UsbCryptoPayload(
+        device_node=device.device_node,
+        fingerprint=finger_print,
+        key_hex=key_hex,
+        method=method,
+        action="decrypt"
+    )
+
+    logging.info(f"  → USB-устройство {finger_print} готово к расшифровке")
+    password_setting = get_password_setting()
+    if password_setting == 1:
+        logging.info(f"  → ВАШ ПАРОЛЬ: {get_key()}\n")
+    else:
+        logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
     logging.info(f"  → device_node : {payload.device_node}")
     logging.info(f"  → fingerprint : {payload.fingerprint}")
     logging.info(f"  → method      : {payload.method}")
