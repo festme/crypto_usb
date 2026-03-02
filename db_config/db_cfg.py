@@ -19,7 +19,8 @@ def init_db() -> None:
     cur.execute('''
     CREATE TABLE IF NOT EXISTS settings (
         USB_ID TEXT,
-        PASSWORD INTEGER DEFAULT 0
+        PASSWORD INTEGER DEFAULT 0,
+        PASSWORD_SETTING INTEGER DEFAULT 0
     )
     ''')
     
@@ -59,6 +60,11 @@ def get_setting_pass() -> Optional[int]:
     result = cur.fetchone()
     return result[0] if result else None
 
+def get_password_setting() -> Optional[int]:
+    """Получает настройку пароля из настроек."""
+    cur.execute("SELECT PASSWORD_SETTING FROM settings LIMIT 1")
+    result = cur.fetchone()
+    return result[0] if result else None
 
 def update_setting_usb(usb_id: Optional[str]) -> None:
     """Обновляет USB_ID в настройках."""
@@ -71,6 +77,10 @@ def update_setting_pass(password: int) -> None:
     cur.execute("UPDATE settings SET PASSWORD = ?", (password,))
     db.commit()
 
+def update_password_setting(password_setting: int) -> None:
+    """Обновляет настройку показа пароля в настройках."""
+    cur.execute("UPDATE settings SET PASSWORD_SETTING = ?", (password_setting,))
+    db.commit()
 
 def close_db() -> None:
     """Закрывает подключение к БД."""
