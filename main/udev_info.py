@@ -13,6 +13,22 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from key_utils import get_key
 from db_config.db_cfg import get_check_usb_valid, get_password_setting, get_setting_pass
+from crypto_wrapper import (
+    process_directory,
+    count_encrypted,
+    count_plain,
+    get_or_mount_usb,
+    unmount_partition,
+    has_aes_ni,
+    CryptoError,
+    CryptoAuthError,
+    _get_last_error,
+)
+from journal import (
+    OperationJournal,
+    cleanup_cusb_tmp,
+    report_interrupted_session,
+)
 
 def get_connected_usb_devices() -> list[tuple[str, str]]:
     """Возвращает список подключённых USB-дисков с их fingerprint.
@@ -106,9 +122,23 @@ class UsbCryptoPayload:
     action: str             # "encrypt" / "decrypt
 
 def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
-    """Функция для обработки зашифрованного USB-устройства."""
+    """Шифрует все файлы на USB-устройстве.
+
+    1. Строит payload с метаданными операции.
+    2. Проверяет и очищает мусор от прерванных сессий.
+    3. Монтирует USB (или использует существующую точку монтирования).
+    4. Шифрует все незашифрованные файлы через C++ криптомодуль.
+    5. Ведёт журнал операции для восстановления при аварийном отключении.
+    6. Размонтирует если монтировали сами.
+
+    Args:
+        device: Объект устройства pyudev.
+        key_hex: Мастер-ключ в hex-формате.
+
+    Returns:
+        UsbCryptoPayload с метаданными выполненной операции.
+    """
     logging.info("  → Процесс зашифровки USB-устройства начат.")
-    
 
     finger_print = build_usb_fingerprint(device)
     method = get_setting_pass() or 0
@@ -129,14 +159,87 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
         logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
     logging.info(f"  → device_node : {payload.device_node}")
     logging.info(f"  → fingerprint : {payload.fingerprint}")
-    logging.info(f"  → method      : {payload.method}")
+    logging.info(f"  → method      : {payload.method} ({'AES-256-GCM' if method == 0 else 'ChaCha20-Poly1305'})")
     logging.info(f"  → action      : {payload.action}")
+
+    # === Реальное шифрование ===
+    mount_point, we_mounted = get_or_mount_usb(payload.device_node)
+    if not mount_point:
+        logging.error("  ✗ Не удалось смонтировать USB. Шифрование отменено.")
+        return payload
+
+    # Журнал операции
+    journal = OperationJournal(
+        fingerprint=finger_print,
+        action="encrypt",
+        mount_point=mount_point,
+    )
+
+    try:
+        # Очистка мусора от прошлых прерванных сессий
+        cleaned = cleanup_cusb_tmp(mount_point)
+        if cleaned:
+            logging.info(f"  → Очищено {cleaned} временных файлов от прошлых сессий")
+
+        plain_count = count_plain(mount_point)
+        journal.total = plain_count
+        journal.save()
+        logging.info(f"  → Файлов для шифрования: {plain_count}")
+
+        if plain_count == 0:
+            logging.info("  → Нет файлов для шифрования (все уже зашифрованы).")
+            journal.finish()
+            return payload
+
+        def _progress(path: str, current: int, total: int, status: int) -> None:
+            if status == 0:
+                journal.mark_file_done(path)
+                logging.info(f"  ✓ [{current}/{total}] {path}")
+            else:
+                err_msg = _get_last_error()
+                journal.mark_file_started(path)  # Пометить как незавершённый
+                logging.info(f"  ✗ [{current}/{total}] {path}")
+                logging.error(f"      └─ код {status}: {err_msg}")
+
+        processed = process_directory(
+            mount_point, key_hex,
+            action=0, method=method,
+            recursive=True, on_progress=_progress,
+        )
+        logging.info(f"  ✓ Зашифровано файлов: {processed}/{plain_count}")
+        journal.finish()
+
+    except CryptoError as e:
+        logging.error(f"  ✗ Ошибка шифрования: {e}")
+        journal.abort(str(e))
+    finally:
+        if we_mounted:
+            unmount_partition(mount_point)
 
     return payload
 
+
 def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
+    """Расшифровывает все файлы на USB-устройстве на лету.
+
+    Метод шифрования определяется АВТОМАТИЧЕСКИ из заголовка каждого файла.
+    Не нужно знать, был ли файл зашифрован AES-256-GCM или ChaCha20-Poly1305.
+
+    1. Строит payload с метаданными операции.
+    2. Проверяет и очищает мусор от прерванных сессий.
+    3. Монтирует USB (или использует существующую точку монтирования).
+    4. Расшифровывает все зашифрованные (.cusb) файлы через C++ криптомодуль.
+    5. Ведёт журнал операции для восстановления.
+    6. Размонтирует если монтировали сами.
+
+    Args:
+        device: Объект устройства pyudev.
+        key_hex: Мастер-ключ в hex-формате.
+
+    Returns:
+        UsbCryptoPayload с метаданными выполненной операции.
+    """
     logging.info("  → Процесс расшифровки USB-устройства начат.")
-    
 
     finger_print = build_usb_fingerprint(device)
     method = get_setting_pass() or 0
@@ -157,8 +260,65 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
         logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
     logging.info(f"  → device_node : {payload.device_node}")
     logging.info(f"  → fingerprint : {payload.fingerprint}")
-    logging.info(f"  → method      : {payload.method}")
+    logging.info(f"  → method      : авто-детект из заголовка каждого файла")
     logging.info(f"  → action      : {payload.action}")
+
+    # === Реальная расшифровка на лету ===
+    mount_point, we_mounted = get_or_mount_usb(payload.device_node)
+    if not mount_point:
+        logging.error("  ✗ Не удалось смонтировать USB. Расшифровка отменена.")
+        return payload
+
+    # Журнал операции
+    journal = OperationJournal(
+        fingerprint=finger_print,
+        action="decrypt",
+        mount_point=mount_point,
+    )
+
+    try:
+        # Очистка мусора от прошлых прерванных сессий
+        cleaned = cleanup_cusb_tmp(mount_point)
+        if cleaned:
+            logging.info(f"  → Очищено {cleaned} временных файлов от прошлых сессий")
+
+        enc_count = count_encrypted(mount_point)
+        journal.total = enc_count
+        journal.save()
+        logging.info(f"  → Зашифрованных файлов: {enc_count}")
+
+        if enc_count == 0:
+            logging.info("  → Нет зашифрованных файлов на устройстве.")
+            journal.finish()
+            return payload
+
+        def _progress(path: str, current: int, total: int, status: int) -> None:
+            if status == 0:
+                journal.mark_file_done(path)
+                logging.info(f"  ✓ [{current}/{total}] {path}")
+            else:
+                err_msg = _get_last_error()
+                journal.mark_file_started(path)
+                logging.info(f"  ✗ [{current}/{total}] {path}")
+                logging.error(f"      └─ код {status}: {err_msg}")
+
+        processed = process_directory(
+            mount_point, key_hex,
+            action=1,  # расшифровка — метод из заголовка, method игнорируется
+            recursive=True, on_progress=_progress,
+        )
+        logging.info(f"  ✓ Расшифровано файлов: {processed}/{enc_count}")
+        journal.finish()
+
+    except CryptoAuthError as e:
+        logging.error(f"  ✗ НЕВЕРНЫЙ КЛЮЧ или данные повреждены: {e}")
+        journal.abort(str(e))
+    except CryptoError as e:
+        logging.error(f"  ✗ Ошибка расшифровки: {e}")
+        journal.abort(str(e))
+    finally:
+        if we_mounted:
+            unmount_partition(mount_point)
 
     return payload
 
