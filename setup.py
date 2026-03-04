@@ -46,7 +46,7 @@ def banner() -> None:
     for line in lines:
         print(line.center(term_width))
     print(f"{C.DIM}{'─' * term_width}{C.RESET}")
-    print(f"{C.WHITE}{C.BOLD}  crypto-usb  {C.RESET}{C.DIM}— установщик зависимостей{C.RESET}".center(term_width + 20))
+    print(f"{C.WHITE}{C.BOLD}  crypto-usb  {C.RESET}{C.DIM}— dependency installer{C.RESET}".center(term_width + 20))
     print(f"{C.DIM}{'─' * term_width}{C.RESET}\n")
 
 
@@ -93,7 +93,7 @@ def install(package: str) -> bool:
     Returns:
         True если установка прошла успешно, иначе False.
     """
-    spinner = Spinner(f"Устанавливаю {C.CYAN}{package}{C.RESET}").start()
+    spinner = Spinner(f"Installing {C.CYAN}{package}{C.RESET}").start()
     try:
         subprocess.check_call(
             [sys.executable, "-m", "pip", "install", package],
@@ -114,7 +114,7 @@ def main() -> None:
     total   = len(DEPENDENCIES)
     failed  : list[str] = []
 
-    print(f"  {C.BOLD}Зависимости для установки:{C.RESET} {C.YELLOW}{', '.join(DEPENDENCIES)}{C.RESET}\n")
+    print(f"  {C.BOLD}Dependencies to install:{C.RESET} {C.YELLOW}{', '.join(DEPENDENCIES)}{C.RESET}\n")
 
     for idx, pkg in enumerate(DEPENDENCIES, start=1):
         print(f"  {C.DIM}[{idx}/{total}]{C.RESET}", end=" ", flush=True)
@@ -127,10 +127,10 @@ def main() -> None:
     print(f"\n{C.DIM}{'─' * term_width}{C.RESET}")
 
     if not failed:
-        print(f"\n  {C.GREEN}{C.BOLD}✔  Все зависимости успешно установлены!{C.RESET}\n")
+        print(f"\n  {C.GREEN}{C.BOLD}✔  All dependencies installed successfully!{C.RESET}\n")
     else:
-        print(f"\n  {C.RED}{C.BOLD}✘  Не удалось установить:{C.RESET} {C.YELLOW}{', '.join(failed)}{C.RESET}")
-        print(f"  {C.DIM}Попробуй вручную: pip install {' '.join(failed)}{C.RESET}\n")
+        print(f"\n  {C.RED}{C.BOLD}✘  Failed to install:{C.RESET} {C.YELLOW}{', '.join(failed)}{C.RESET}")
+        print(f"  {C.DIM}Try manually: pip install {' '.join(failed)}{C.RESET}\n")
         sys.exit(1)
 
 

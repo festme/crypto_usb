@@ -578,13 +578,13 @@ def _remount_rw(partition: str, mount_point: str) -> bool:
             capture_output=True, text=True, timeout=10,
             check=True,
         )
-        logging.info(f"  → Перемонтировано в rw: {mount_point}")
+        logging.info(f"  → Remounted as rw: {mount_point}")
         return True
     except subprocess.CalledProcessError as e:
-        logging.warning(f"  → remount rw не удался: {e.stderr.strip()}")
+        logging.warning(f"  → remount rw failed: {e.stderr.strip()}")
         return False
     except (subprocess.SubprocessError, OSError) as e:
-        logging.warning(f"  → remount rw не удался: {e}")
+        logging.warning(f"  → remount rw failed: {e}")
         return False
 
 
@@ -636,7 +636,7 @@ def mount_partition(partition: str) -> str | None:
         uid = os.getuid()
         gid = os.getgid()
         mount_opts = ["-o", f"rw,uid={uid},gid={gid},umask=0022"]
-        logging.info(f"  → ФС: {fs_type} → монтирование с rw,uid={uid},gid={gid}")
+        logging.info(f"  → FS: {fs_type} → mounting with rw,uid={uid},gid={gid}")
     else:
         mount_opts = ["-o", "rw"]
 
@@ -646,14 +646,14 @@ def mount_partition(partition: str) -> str | None:
             capture_output=True, text=True, timeout=10,
             check=True,
         )
-        logging.info(f"✓ Смонтировано: {partition} → {mount_dir}")
+        logging.info(f"✓ Mounted: {partition} → {mount_dir}")
         return mount_dir
     except subprocess.CalledProcessError as e:
-        logging.error(f"✗ Ошибка монтирования {partition}: {e.stderr.strip()}")
+        logging.error(f"✗ Mount failed for {partition}: {e.stderr.strip()}")
         Path(mount_dir).rmdir()
         return None
     except (subprocess.SubprocessError, OSError) as e:
-        logging.error(f"✗ Ошибка монтирования {partition}: {e}")
+        logging.error(f"✗ Mount failed for {partition}: {e}")
         Path(mount_dir).rmdir()
         return None
 
@@ -684,10 +684,10 @@ def unmount_partition(mount_point: str) -> bool:
         mp = Path(mount_point)
         if mp.exists() and str(mp).startswith("/tmp/cusb_mount_"):
             mp.rmdir()
-        logging.info(f"✓ Размонтировано: {mount_point}")
+        logging.info(f"✓ Unmounted: {mount_point}")
         return True
     except (subprocess.CalledProcessError, OSError) as e:
-        logging.error(f"✗ Ошибка размонтирования {mount_point}: {e}")
+        logging.error(f"✗ Unmount failed for {mount_point}: {e}")
         return False
 
 
@@ -711,7 +711,7 @@ def get_or_mount_usb(device_node: str) -> tuple[str | None, bool]:
     """
     partitions = find_usb_partitions(device_node)
     if not partitions:
-        logging.error(f"✗ Разделы не найдены на {device_node}")
+        logging.error(f"✗ No partitions found on {device_node}")
         return None, False
 
     # Берём первый раздел
@@ -722,20 +722,20 @@ def get_or_mount_usb(device_node: str) -> tuple[str | None, bool]:
     if existing:
         # Проверяем, не в read-only ли ФС
         if _is_mount_readonly(existing):
-            logging.warning(f"  → {partition} смонтирован в READ-ONLY ({existing})")
-            logging.info("  → Попытка перемонтирования в rw...")
+            logging.warning(f"  → {partition} mounted READ-ONLY ({existing})")
+            logging.info("  → Attempting remount as rw...")
 
             if _remount_rw(partition, existing):
-                # remount rw прошёл — используем существующую точку
-                logging.info(f"→ Раздел {partition} перемонтирован rw в {existing}")
+                # remount rw succeeded — use existing mount point
+                logging.info(f"→ Partition {partition} remounted rw at {existing}")
                 return existing, False
 
-            # remount не удался → размонтируем DE и монтируем сами
-            logging.info("  → Размонтирование DE-mount и монтирование с rw...")
+            # remount failed → unmount DE and mount ourselves
+            logging.info("  → Unmounting DE-mount, remounting with rw...")
             unmount_partition(existing)
             # Теперь монтируем сами (ниже)
         else:
-            logging.info(f"→ Раздел {partition} уже смонтирован в {existing}")
+            logging.info(f"→ Partition {partition} already mounted at {existing}")
             return existing, False
 
     # Монтируем сами (с uid/gid для FAT/exFAT/NTFS)

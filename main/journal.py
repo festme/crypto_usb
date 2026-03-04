@@ -78,7 +78,7 @@ class OperationJournal:
             )
             tmp_path.rename(self.journal_path)
         except OSError as e:
-            logging.warning(f"  → Не удалось сохранить журнал: {e}")
+            logging.warning(f"  → Failed to save journal: {e}")
 
     def mark_file_started(self, file_path: str) -> None:
         """Отмечает начало обработки файла."""
@@ -104,7 +104,7 @@ class OperationJournal:
     def abort(self, reason: str = "") -> None:
         """Операция прервана — сохраняем текущее состояние."""
         if reason:
-            logging.warning(f"  → Операция прервана: {reason}")
+            logging.warning(f"  → Operation interrupted: {reason}")
         self.save()
 
     @staticmethod
@@ -135,7 +135,7 @@ class OperationJournal:
             )
             return journal
         except (json.JSONDecodeError, OSError, KeyError) as e:
-            logging.warning(f"  → Повреждённый журнал {path}: {e}")
+            logging.warning(f"  → Corrupted journal {path}: {e}")
             return None
 
     @staticmethod
@@ -167,7 +167,7 @@ def cleanup_cusb_tmp(mount_point: str) -> int:
         try:
             tmp_file.unlink()
             cleaned += 1
-            logging.info(f"  → Удалён мусор: {tmp_file}")
+            logging.info(f"  → Removed temp file: {tmp_file}")
         except OSError:
             pass
 
@@ -180,12 +180,12 @@ def report_interrupted_session(journal: OperationJournal) -> None:
     Args:
         journal: Загруженный журнал прерванной операции.
     """
-    action_ru = "Шифрование" if journal.action == "encrypt" else "Расшифровка"
-    logging.warning(f"  ⚠ Обнаружена прерванная операция:")
-    logging.warning(f"    → Операция: {action_ru}")
-    logging.warning(f"    → Начало:   {journal.started_at}")
+    action_name = "Encryption" if journal.action == "encrypt" else "Decryption"
+    logging.warning(f"  ⚠ Interrupted operation detected:")
+    logging.warning(f"    → Operation:  {action_name}")
+    logging.warning(f"    → Started at: {journal.started_at}")
     logging.warning(
-        f"    → Прогресс: {journal.completed_count}/{journal.total} файлов"
+        f"    → Progress:   {journal.completed_count}/{journal.total} files"
     )
     if journal.in_progress:
-        logging.warning(f"    → Прервано на: {journal.in_progress}")
+        logging.warning(f"    → Interrupted at: {journal.in_progress}")

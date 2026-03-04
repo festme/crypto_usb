@@ -50,19 +50,19 @@ except Exception as e:
     logging.error(f"Failed to import db_config.db_cfg: {e}")
     raise SystemExit(1)
 logging.basicConfig(
-    level=logging.INFO,  # Уровень логирования
+    level=logging.INFO,  # Logging level
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.StreamHandler(),  # Вывод в консоль
-        #logging.FileHandler("crypto_usb.log", encoding="utf-8")  # Лог в файл
+        logging.StreamHandler(),  # Output to console
+        #logging.FileHandler("crypto_usb.log", encoding="utf-8")  # Log to file
     ]
 )
 
 # Имена режимов авто-расшифровки
 AUTO_DECRYPT_NAMES: dict[int, str] = {
-    0: "АВТО (key.txt)",
-    1: "ПО ПАРОЛЮ (key.txt + пароль)",
-    2: "ВЫКЛЮЧЕНА (только вручную)",
+    0: "AUTO",
+    1: "PASSWORD | KEY.txt + PASSWORD",
+    2: "OFF",
 }
 
 # --- Глобальное состояние для межпоточного взаимодействия ---
@@ -94,22 +94,22 @@ def _get_effective_key(password: str | None = None) -> str:
 def _show_menu() -> None:
     """Выводит интерактивное меню."""
     print(
-        "\n=== Меню ===\n"
-        "  0 — завершить программу\n"
-        "  1 — показать текущие настройки\n"
-        "  2 — изменить метод шифрования\n"
-        "  3 — создать ключ шифрования\n"
-        "  4 — изменить USB_ID\n"
-        "  5 — изменить настройку показа пароля\n"
-        "  6 — зашифровать USB-накопитель\n"
-        "  7 — расшифровать USB-накопитель\n"
-        "  8 — режим авто-расшифровки\n"
-        "  9 — проверить прерванные сессии\n"
-        "  ? — показать меню снова\n"
+        "\n=== Menu ===\n"
+        "  0 — exit\n"
+        "  1 — show current settings\n"
+        "  2 — change encryption method\n"
+        "  3 — generate encryption key\n"
+        "  4 — change USB_ID\n"
+        "  5 — toggle password visibility\n"
+        "  6 — encrypt USB drive\n"
+        "  7 — decrypt USB drive\n"
+        "  8 — auto-decrypt mode\n"
+        "  9 — check interrupted sessions\n"
+        "  ? — show this menu\n"
     )
 
 
-def _prompt_password(action: str = "расшифровки") -> str | None:
+def _prompt_password(action: str = "decryption") -> str | None:
     """Запрашивает пароль у пользователя.
 
     Args:
@@ -119,9 +119,9 @@ def _prompt_password(action: str = "расшифровки") -> str | None:
         Пароль или None при отмене.
     """
     try:
-        pwd = getpass.getpass(f"  🔑 Введите пароль для {action} (ENTER = отмена): ")
+        pwd = getpass.getpass(f"  🔑 Enter password for {action} (ENTER = cancel): ")
         if not pwd:
-            logging.info("  → Операция отменена (пустой пароль).")
+            logging.info("  → Cancelled (empty password).")
             return None
         return pwd
     except (EOFError, KeyboardInterrupt):
@@ -142,7 +142,7 @@ def user_input(stop_event: threading.Event):
                 dev = _pending_device
             if dev:
                 fp = build_usb_fingerprint(dev)
-                logging.info(f"  🔐 USB {fp} требует пароль для расшифровки.")
+                logging.info(f"  🔐 USB {fp} requires a password to decrypt.")
                 pwd = _prompt_password()
                 if pwd:
                     _pending_password = pwd
@@ -161,10 +161,10 @@ def user_input(stop_event: threading.Event):
             _show_menu()
         elif user_command == "0":
             stop_event.set()
-            logging.info("→ Завершение работы...")
+            logging.info("→ Shutting down...")
 
         elif user_command == "1":
-            logging.info("ваши настройки:")
+            logging.info("your settings:")
             usb_id = get_setting_usb()
             password = get_setting_pass()
             password_setting = get_password_setting()
@@ -175,108 +175,109 @@ def user_input(stop_event: threading.Event):
             logging.info(f"  AUTO DECRYPT MODE     : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
 
         elif user_command == "2":
-            # Показываем текущие настройки
+            # Show current method
             current_pass = get_setting_pass()
             if current_pass == 1:
-                logging.info(f"→ Текущий метод шифрования: ПРОСТОЙ (0 - сложный, 1 - простой)\n")
+                logging.info(f"→ Current encryption method: ChaCha20-Poly1305 (0 = AES-256-GCM, 1 = ChaCha20-Poly1305)\n")
             else:
-                logging.info(f"→ Текущий метод шифрования: СЛОЖНЫЙ (0 - сложный, 1 - простой)\n")
+                logging.info(f"→ Current encryption method: AES-256-GCM (0 = AES-256-GCM, 1 = ChaCha20-Poly1305)\n")
             
-            # Запрашиваем новый метод
-            pass_method = input("Введите новый метод (0/1): ").strip()
+            # Ask for new method
+            pass_method = input("Enter new method (0/1): ").strip()
             
             if pass_method in ("0", "1"):
                 update_setting_pass(int(pass_method))  # Преобразуем в int!
-                logging.info(f"✓ Метод шифрования изменён на: {pass_method}\n\n")
+                logging.info(f"✓ Encryption method changed to: {pass_method}\n\n")
             else:
-                logging.info("✗ Некорректный ввод. Попробуй снова.\n\n")
+                logging.info("✗ Invalid input. Try again.\n\n")
         elif user_command == "3":
             new_key = key_gen_hex()
             result = key_exists()
             key_readed = get_key()
             if result:
-                logging.info("→ Ключ уже существует. Создание нового ключа перезапишет существующий.\n")
-                confirm = input("Вы уверены, что хотите создать новый ключ? (y/Enter): \n")
+                logging.info("→ Key already exists. Generating a new one will overwrite it.\n")
+                confirm = input("Are you sure you want to generate a new key? (y/Enter): \n")
                 if confirm.lower() not in ('y', ''):
-                    logging.info(" Операция создания ключа отменена.\n\n")
+                    logging.info(" Key generation cancelled.\n\n")
                     continue
                 else:
-                    logging.info("→ Создание нового ключа...\n")
+                    logging.info("→ Generating new key...\n")
                     key_path = PROJECT_ROOT / "key.txt"
                     if result:
                         with open(key_path, "w", encoding="utf-8") as key_file:
                             new_key = key_gen_hex()
                             key_file.write(new_key)
-                    logging.info(f" ПАРОЛЬ {mask_secret(key_readed)} был СКОМПРОМЕТИРОВАН.")
-                    logging.info("✓ Новый ключ создан и сохранён в key.txt\n\n")
+                    logging.info(f" KEY {mask_secret(key_readed)} has been COMPROMISED.")
+                    logging.info("✓ New key generated and saved to key.txt\n\n")
             else:
-                logging.info("→ Создание нового ключа...\n")
+                logging.info("→ Generating new key...\n")
                 key_path = PROJECT_ROOT / "key.txt"
                 with open(key_path, "w+", encoding="utf-8") as key_file:
                     new_key = key_gen_hex()
                     key_file.write(new_key)
-                logging.info("✓ Новый ключ создан и сохранён в key.txt\n\n")
+                logging.info("✓ New key generated and saved to key.txt\n\n")
         elif user_command == "4":
-            # FIX: вся логика смены USB_ID перенесена в правильный блок
             from udev_info import get_connected_usb_devices
             current_id = get_setting_usb()
-            logging.info(f"→ Текущий USB_ID: {current_id or 'НЕ УСТАНОВЛЕН'}")
+            logging.info(f"→ Current USB_ID: {current_id or 'NOT SET'}")
 
-            # Показываем подключённые USB для удобного выбора
+            # Show connected USB devices
             connected = get_connected_usb_devices()
             if connected:
-                logging.info("→ Подключённые USB-устройства:")
+                logging.info("→ Connected USB devices:")
                 for i, (fp, desc) in enumerate(connected, start=1):
                     logging.info(f"  {i}. {desc}")
                     logging.info(f"     fingerprint: {fp}")
                 choice = input(
-                    "Введите номер устройства для регистрации,\n"
-                    "свой USB_ID вручную, или ENTER для сброса: "
+                    "Enter device number to register,\n"
+                    "a custom USB_ID, or ENTER to reset: "
                 ).strip()
                 if choice.isdigit() and 1 <= int(choice) <= len(connected):
                     new_usb_id = connected[int(choice) - 1][0]
                 else:
-                    new_usb_id = choice  # ручной ввод или пустая строка
+                    new_usb_id = choice
             else:
-                logging.info("→ Нет подключённых USB-устройств. Подключи флешку и попробуй снова.")
-                new_usb_id = input("Или введи USB_ID вручную (ENTER для сброса): ").strip()
+                logging.info("→ No USB devices connected. Plug in a drive and try again.")
+                new_usb_id = input("Or enter USB_ID manually (ENTER to reset): ").strip()
 
             if new_usb_id:
                 update_setting_usb(new_usb_id)
-                logging.info(f"✓ USB_ID изменён на: {new_usb_id}")
+                logging.info(f"✓ USB_ID changed to: {new_usb_id}")
             else:
                 update_setting_usb(None)
-                logging.info("✓ USB_ID сброшен")
+                logging.info("✓ USB_ID has been reset")
         elif user_command == "5":
-            # FIX: логика настройки показа пароля перенесена в правильный блок
             password_setting = get_password_setting()
             if password_setting == 1:
-                logging.info(f"→ Текущая настройка показа пароля: ПОКАЗЫВАТЬ ПАРОЛЬ (1)")
+                logging.info(f"→ Password visibility: VISIBLE (1)")
             else:
-                logging.info("→ Текущая настройка показа пароля: НЕ ПОКАЗЫВАТЬ ПАРОЛЬ (0)")
-            current_setting = input("Введите новую настройку показа пароля (0/1): ").strip()
+                logging.info("→ Password visibility: HIDDEN (0)")
+            current_setting = input("Set password visibility (0/1): ").strip()
             if current_setting in ("0", "1"):
-                approved = input("Подтвердите изменение настройки показа пароля. Это снизит вашу безопасность (y/n): ").strip().lower()
+                if current_setting == "1":
+                    approved = input("This will reduce your security. Confirm? (y/n): ").strip().lower()
+                else:
+                    approved = input("Confirm change? (y/n): ").strip().lower()
                 if approved == "y" or approved == "":
                     update_password_setting(int(current_setting))
-                    logging.info(f"✓ Настройка показа пароля изменена на: {current_setting}")
+                    logging.info(f"✓ Password visibility set to: {current_setting}")
                 else:
-                    logging.info("✗ Изменение настройки показа пароля отменено.\n\n")
+                    logging.info("✗ Change cancelled.\n\n")
             else:
-                logging.info("✗ Некорректный ввод. Попробуй снова.\n\n")
+                logging.info("✗ Invalid input. Try again.\n\n")
         elif user_command == "6":
             usb_id = get_setting_usb()
             if not usb_id:
-                logging.info("✗ USB_ID не установлен. Сначала установите USB_ID.\n\n")
+                logging.info("✗ USB_ID is not set. Set it first.\n\n")
                 continue
             device = get_device_by_fingerprint(usb_id)
             if not device:
-                logging.info("✗ USB-устройство не найдено. Подключи флешку и попробуй снова.\n\n")
+                logging.info("✗ USB device not found. Plug in the drive and try again.\n\n")
                 continue
-            # Шифрование: запрашиваем пароль если режим = 1
+            # Encrypt: ask for password if mode = 1
             auto_mode = get_auto_decrypt_mode()
             if auto_mode == 1:
-                pwd = _prompt_password("шифрования")
+                pwd = _prompt_password("encryption")
                 if not pwd:
                     continue
                 key = _get_effective_key(pwd)
@@ -286,13 +287,13 @@ def user_input(stop_event: threading.Event):
         elif user_command == "7":
             usb_id = get_setting_usb()
             if not usb_id:
-                logging.info("✗ USB_ID не установлен. Сначала установите USB_ID.\n\n")
+                logging.info("✗ USB_ID is not set. Set it first.\n\n")
                 continue
             device = get_device_by_fingerprint(usb_id)
             if not device:
-                logging.info("✗ USB-устройство не найдено. Подключи флешку и попробуй снова.\n\n")
+                logging.info("✗ USB device not found. Plug in the drive and try again.\n\n")
                 continue
-            # Расшифровка: запрашиваем пароль если режим = 1
+            # Decrypt: ask for password if mode = 1
             auto_mode = get_auto_decrypt_mode()
             if auto_mode == 1:
                 pwd = _prompt_password()
@@ -304,48 +305,48 @@ def user_input(stop_event: threading.Event):
             decrypt_usb(device, key)
 
         elif user_command == "8":
-            # Режим авто-расшифровки
+            # Auto-decrypt mode
             current = get_auto_decrypt_mode()
-            logging.info(f"→ Текущий режим: {current} ({AUTO_DECRYPT_NAMES.get(current, '?')})")
+            logging.info(f"→ Current mode: {current} ({AUTO_DECRYPT_NAMES.get(current, '?')})")
             print(
-                "\n  Режимы авто-расшифровки:\n"
-                "    0 — АВТО: при подключении USB расшифровка запускается автоматически (key.txt)\n"
-                "    1 — ПО ПАРОЛЮ: при подключении USB запрашивается пароль (key.txt + пароль)\n"
-                "    2 — ВЫКЛЮЧЕНА: только ручная расшифровка через меню (пункт 7)\n"
+                "\n  Auto-decrypt modes:\n"
+                "    0 — AUTO: decrypt on USB plug-in automatically (key.txt)\n"
+                "    1 — PASSWORD: prompt for password on USB plug-in (key.txt + password)\n"
+                "    2 — OFF: manual decryption only (menu option 7)\n"
             )
-            choice = input("Выбери режим (0/1/2): ").strip()
+            choice = input("Choose mode (0/1/2): ").strip()
             if choice in ("0", "1", "2"):
                 new_mode = int(choice)
                 if new_mode == 1:
                     logging.info(
-                        "  ⚠ ВАЖНО: файлы, зашифрованные в режиме «по паролю»,\n"
-                        "     можно расшифровать ТОЛЬКО с тем же паролем + key.txt.\n"
-                        "     Если забудешь пароль — данные НЕ восстановить!"
+                        "  ⚠ WARNING: files encrypted in PASSWORD mode\n"
+                        "     can ONLY be decrypted with the same password + key.txt.\n"
+                        "     If you forget the password — data is UNRECOVERABLE!"
                     )
-                    confirm = input("  Подтвердить? (y/n): ").strip().lower()
+                    confirm = input("  Confirm? (y/n): ").strip().lower()
                     if confirm != "y":
-                        logging.info("  → Отменено.")
+                        logging.info("  → Cancelled.")
                         continue
                 update_auto_decrypt_mode(new_mode)
-                logging.info(f"✓ Режим изменён на: {new_mode} ({AUTO_DECRYPT_NAMES[new_mode]})")
+                logging.info(f"✓ Mode changed to: {new_mode} ({AUTO_DECRYPT_NAMES[new_mode]})")
             else:
-                logging.info("✗ Некорректный ввод.\n")
+                logging.info("✗ Invalid input.\n")
 
         elif user_command == "9":
-            # Проверка прерванных сессий
+            # Check interrupted sessions
             usb_id = get_setting_usb()
             if not usb_id:
-                logging.info("✗ USB_ID не установлен.")
+                logging.info("✗ USB_ID is not set.")
                 continue
             journal = OperationJournal.load(usb_id)
             if journal and journal.is_interrupted:
                 report_interrupted_session(journal)
-                choice = input("  Удалить журнал прерванной сессии? (y/n): ").strip().lower()
+                choice = input("  Delete interrupted session journal? (y/n): ").strip().lower()
                 if choice == "y":
                     journal.finish()
-                    logging.info("  ✓ Журнал удалён. При следующей операции обработка начнётся заново.")
+                    logging.info("  ✓ Journal deleted. Next operation will start from scratch.")
             else:
-                logging.info("  → Прерванных сессий не обнаружено.")
+                logging.info("  → No interrupted sessions found.")
 
 
 def monitor_usb(stop_event: threading.Event):
@@ -377,52 +378,52 @@ def monitor_usb(stop_event: threading.Event):
                         auto_mode = get_auto_decrypt_mode()
 
                         if auto_mode == 0:
-                            # Режим 0: авто-расшифровка без пароля
-                            logging.info("  → Авто-расшифровка USB на лету...")
+                            # Mode 0: auto-decrypt without password
+                            logging.info("  → Auto-decrypting USB on the fly...")
                             decrypt_usb(device, _get_effective_key())
 
                         elif auto_mode == 1:
-                            # Режим 1: требуется пароль — сигналим input-потоку
-                            logging.info("  → USB обнаружена. Для расшифровки введите пароль...")
+                            # Mode 1: password required — signal input thread
+                            logging.info("  → USB detected. Enter password to decrypt...")
                             with _pending_device_lock:
                                 _pending_device = device
                             _pending_password_ready.clear()
                             _pending_password_event.set()
 
-                            # Ждём пароль от input-потока (таймаут 120с)
+                            # Wait for password from input thread (120s timeout)
                             if _pending_password_ready.wait(timeout=120):
                                 pwd = _pending_password
                                 if pwd:
-                                    logging.info("  → Расшифровка с паролем...")
+                                    logging.info("  → Decrypting with password...")
                                     decrypt_usb(device, _get_effective_key(pwd))
                                 else:
-                                    logging.info("  → Расшифровка отменена пользователем.")
+                                    logging.info("  → Decryption cancelled by user.")
                             else:
-                                logging.warning("  → Таймаут ожидания пароля (120с).")
+                                logging.warning("  → Password wait timed out (120s).")
 
                         elif auto_mode == 2:
-                            # Режим 2: авто-расшифровка выключена
-                            logging.info("  → Авто-расшифровка ВЫКЛЮЧЕНА. Используй меню (пункт 7).")
+                            # Mode 2: auto-decrypt disabled
+                            logging.info("  → Auto-decrypt is OFF. Use menu option 7.")
 
                     elif action == 'remove' and is_valid:
-                        # Аварийное отключение — проверяем журнал
+                        # Emergency disconnect — check journal
                         journal = OperationJournal.load(fingerprint)
                         if journal and journal.is_interrupted:
-                            journal.abort("USB аварийно отключена")
+                            journal.abort("USB disconnected unexpectedly")
                             logging.warning(
-                                f"  ⚠ АВАРИЙНОЕ ОТКЛЮЧЕНИЕ во время "
-                                f"{'шифрования' if journal.action == 'encrypt' else 'расшифровки'}!"
+                                f"  ⚠ UNEXPECTED DISCONNECT during "
+                                f"{'encryption' if journal.action == 'encrypt' else 'decryption'}!"
                             )
                             logging.warning(
-                                f"    → Обработано: {journal.completed_count}/{journal.total} файлов"
+                                f"    → Processed: {journal.completed_count}/{journal.total} files"
                             )
                             if journal.in_progress:
                                 logging.warning(
-                                    f"    → Прервано на: {journal.in_progress}"
+                                    f"    → Interrupted at: {journal.in_progress}"
                                 )
                             logging.info(
-                                "    → При повторном подключении: временные файлы (.cusb_tmp) "
-                                "будут очищены, операция продолжится с необработанных файлов."
+                                "    → On reconnect: temp files (.cusb_tmp) "
+                                "will be cleaned up, operation will resume from unprocessed files."
                             )
 
 def mask_secret(value: str, n: int = 6) -> str:
@@ -452,8 +453,8 @@ def main():
         monitor_thread = threading.Thread(target=monitor_usb, args=(stop_event,), daemon=True)
         monitor_thread.start()
 
-        logging.info(" Демон запущен. Ожидание USB устройств...")
-        logging.info("ваши настройки:")
+        logging.info(" Daemon started. Waiting for USB devices...")
+        logging.info("your settings:")
         usb_id = get_setting_usb()
         password = get_setting_pass()
         password_setting = get_password_setting()
@@ -468,16 +469,16 @@ def main():
             journal = OperationJournal.load(usb_id)
             if journal and journal.is_interrupted:
                 report_interrupted_session(journal)
-                logging.info("  → Подключи USB для автоматического продолжения операции.")
+                logging.info("  → Plug in the USB to resume the operation automatically.")
 
         # просто ждём сигнала завершения
         stop_event.wait()
 
     except KeyboardInterrupt:
-        logging.info("Завершение работы по сигналу прерывания")
+        logging.info("Shutting down (interrupt signal)")
         stop_event.set()
     finally:
-        logging.info(" Демон остановлен.\n\n")
+        logging.info(" Daemon stopped.\n\n")
         close_db()
 
 if __name__ == "__main__":

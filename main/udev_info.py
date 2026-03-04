@@ -100,16 +100,16 @@ def validate_usb_device(device: pyudev.Device) -> bool:
     is_valid = get_check_usb_valid(usb_id)
 
     if is_valid:
-        logging.info(f"\n✓ Вставленно валидное USB-устройство: {usb_id}")
+        logging.info(f"\n✓ Valid USB device connected: {usb_id}")
     else:
-        logging.warning(f"✗ Невалидное USB-устройство: {usb_id}")
+        logging.warning(f"✗ Unregistered USB device: {usb_id}")
         logging.info(f"  → ID_MODEL        : {device.get('ID_MODEL')}")
         logging.info(f"  → USB_FINGERPRINT : {usb_id}")
-        logging.info("  → Используй пункт меню '3' чтобы зарегистрировать это устройство")
+        logging.info("  → Use menu option '4' to register this device")
 
     if device.action == 'remove':
-        logging.info(f"  → Устройство {usb_id} было АВАРИЙНО ОТКЛЮЧЕННО")
-        logging.info("  → USB-флешка НЕ ЗАШИФРОВАННА")
+        logging.info(f"  → Device {usb_id} was UNEXPECTEDLY DISCONNECTED")
+        logging.info("  → USB drive is NOT ENCRYPTED")
 
     return is_valid
 ## class payload
@@ -138,7 +138,7 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
     Returns:
         UsbCryptoPayload с метаданными выполненной операции.
     """
-    logging.info("  → Процесс зашифровки USB-устройства начат.")
+    logging.info("  → USB encryption started.")
 
     finger_print = build_usb_fingerprint(device)
     method = get_setting_pass() or 0
@@ -151,12 +151,12 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
         action="encrypt"
     )
 
-    logging.info(f"  → USB-устройство {finger_print} готово к шифрованию")
+    logging.info(f"  → USB device {finger_print} ready for encryption")
     password_setting = get_password_setting()
     if password_setting == 1:
-        logging.info(f"  → ВАШ ПАРОЛЬ: {get_key()}\n")
+        logging.info(f"  → YOUR KEY: {get_key()}\n")
     else:
-        logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
+        logging.info("  → KEY HIDDEN (default — use menu option '5' to change)\n")
     logging.info(f"  → device_node : {payload.device_node}")
     logging.info(f"  → fingerprint : {payload.fingerprint}")
     logging.info(f"  → method      : {payload.method} ({'AES-256-GCM' if method == 0 else 'ChaCha20-Poly1305'})")
@@ -165,7 +165,7 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
     # === Реальное шифрование ===
     mount_point, we_mounted = get_or_mount_usb(payload.device_node)
     if not mount_point:
-        logging.error("  ✗ Не удалось смонтировать USB. Шифрование отменено.")
+        logging.error("  ✗ Failed to mount USB. Encryption cancelled.")
         return payload
 
     # Журнал операции
@@ -179,15 +179,15 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
         # Очистка мусора от прошлых прерванных сессий
         cleaned = cleanup_cusb_tmp(mount_point)
         if cleaned:
-            logging.info(f"  → Очищено {cleaned} временных файлов от прошлых сессий")
+            logging.info(f"  → Cleaned up {cleaned} temp files from previous sessions")
 
         plain_count = count_plain(mount_point)
         journal.total = plain_count
         journal.save()
-        logging.info(f"  → Файлов для шифрования: {plain_count}")
+        logging.info(f"  → Files to encrypt: {plain_count}")
 
         if plain_count == 0:
-            logging.info("  → Нет файлов для шифрования (все уже зашифрованы).")
+            logging.info("  → Nothing to encrypt (all files already encrypted).")
             journal.finish()
             return payload
 
@@ -199,18 +199,18 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
                 err_msg = _get_last_error()
                 journal.mark_file_started(path)  # Пометить как незавершённый
                 logging.info(f"  ✗ [{current}/{total}] {path}")
-                logging.error(f"      └─ код {status}: {err_msg}")
+                logging.error(f"      └─ code {status}: {err_msg}")
 
         processed = process_directory(
             mount_point, key_hex,
             action=0, method=method,
             recursive=True, on_progress=_progress,
         )
-        logging.info(f"  ✓ Зашифровано файлов: {processed}/{plain_count}")
+        logging.info(f"  ✓ Files encrypted: {processed}/{plain_count}")
         journal.finish()
 
     except CryptoError as e:
-        logging.error(f"  ✗ Ошибка шифрования: {e}")
+        logging.error(f"  ✗ Encryption error: {e}")
         journal.abort(str(e))
     finally:
         if we_mounted:
@@ -239,7 +239,7 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
     Returns:
         UsbCryptoPayload с метаданными выполненной операции.
     """
-    logging.info("  → Процесс расшифровки USB-устройства начат.")
+    logging.info("  → USB decryption started.")
 
     finger_print = build_usb_fingerprint(device)
     method = get_setting_pass() or 0
@@ -252,21 +252,21 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
         action="decrypt"
     )
 
-    logging.info(f"  → USB-устройство {finger_print} готово к расшифровке")
+    logging.info(f"  → USB device {finger_print} ready for decryption")
     password_setting = get_password_setting()
     if password_setting == 1:
-        logging.info(f"  → ВАШ ПАРОЛЬ: {get_key()}\n")
+        logging.info(f"  → YOUR KEY: {get_key()}\n")
     else:
-        logging.info("  → ПАРОЛЬ СКРЫТ ИСХОДЯ ИЗ НАСТРОЕК (default, введите цифру '5' в меню для изменения)\n")
+        logging.info("  → KEY HIDDEN (default — use menu option '5' to change)\n")
     logging.info(f"  → device_node : {payload.device_node}")
     logging.info(f"  → fingerprint : {payload.fingerprint}")
-    logging.info(f"  → method      : авто-детект из заголовка каждого файла")
+    logging.info(f"  → method      : auto-detect from file header")
     logging.info(f"  → action      : {payload.action}")
 
     # === Реальная расшифровка на лету ===
     mount_point, we_mounted = get_or_mount_usb(payload.device_node)
     if not mount_point:
-        logging.error("  ✗ Не удалось смонтировать USB. Расшифровка отменена.")
+        logging.error("  ✗ Failed to mount USB. Decryption cancelled.")
         return payload
 
     # Журнал операции
@@ -280,15 +280,15 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
         # Очистка мусора от прошлых прерванных сессий
         cleaned = cleanup_cusb_tmp(mount_point)
         if cleaned:
-            logging.info(f"  → Очищено {cleaned} временных файлов от прошлых сессий")
+            logging.info(f"  → Cleaned up {cleaned} temp files from previous sessions")
 
         enc_count = count_encrypted(mount_point)
         journal.total = enc_count
         journal.save()
-        logging.info(f"  → Зашифрованных файлов: {enc_count}")
+        logging.info(f"  → Encrypted files found: {enc_count}")
 
         if enc_count == 0:
-            logging.info("  → Нет зашифрованных файлов на устройстве.")
+            logging.info("  → No encrypted files on this device.")
             journal.finish()
             return payload
 
@@ -300,21 +300,21 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
                 err_msg = _get_last_error()
                 journal.mark_file_started(path)
                 logging.info(f"  ✗ [{current}/{total}] {path}")
-                logging.error(f"      └─ код {status}: {err_msg}")
+                logging.error(f"      └─ code {status}: {err_msg}")
 
         processed = process_directory(
             mount_point, key_hex,
-            action=1,  # расшифровка — метод из заголовка, method игнорируется
+            action=1,  # decrypt — method from header, method param ignored
             recursive=True, on_progress=_progress,
         )
-        logging.info(f"  ✓ Расшифровано файлов: {processed}/{enc_count}")
+        logging.info(f"  ✓ Files decrypted: {processed}/{enc_count}")
         journal.finish()
 
     except CryptoAuthError as e:
-        logging.error(f"  ✗ НЕВЕРНЫЙ КЛЮЧ или данные повреждены: {e}")
+        logging.error(f"  ✗ WRONG KEY or data corrupted: {e}")
         journal.abort(str(e))
     except CryptoError as e:
-        logging.error(f"  ✗ Ошибка расшифровки: {e}")
+        logging.error(f"  ✗ Decryption error: {e}")
         journal.abort(str(e))
     finally:
         if we_mounted:
