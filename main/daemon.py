@@ -45,13 +45,13 @@ try:
 except Exception as e:
     logging.basicConfig(
         level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
+        format="%(message)s",
     )
     logging.error(f"Failed to import db_config.db_cfg: {e}")
     raise SystemExit(1)
 logging.basicConfig(
     level=logging.INFO,  # Logging level
-    format="%(asctime)s [%(levelname)s] %(message)s",
+    format="%(message)s",
     handlers=[
         logging.StreamHandler(),  # Output to console
         #logging.FileHandler("crypto_usb.log", encoding="utf-8")  # Log to file
