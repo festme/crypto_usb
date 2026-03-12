@@ -1,0 +1,37 @@
+REM этот бэдюсб скрипт открывает консоль (контрол + альт + T) и производит установку и первоначалльную настройку с 0 сам
+
+DELAY 500
+CTRL ALT T
+DELAY 450
+
+REM выполнение git clone
+STRING git clone https://github.com/nomoretears115/crypto_usb
+ENTER
+DELAY 3000
+
+REM настройка окружения проекта 
+STRING cd crypto_usb
+ENTER
+DELAY 100
+
+STRING python3 -m venv .venv && source .venv/bin/activate
+ENTER
+DELAY 600
+
+STRING pip install -r requirements.txt
+ENTER
+DELAY 15000
+
+REM сборка c++ криптобиблиотеки
+STRING make
+
+REM настройка судо доступа. таймер на ручной ввод судо пароля - 10секунд.
+STRING echo "$USER ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount, /usr/bin/sync, /usr/sbin/blkid" | sudo tee /etc/sudoers.d/crypto-usb
+ENTER
+
+REM Скрипт замирает на 10 секунд. 
+DELAY 10000 
+
+STRING sudo chmod 440 /etc/sudoers.d/crypto-usb
+ENTER
+DELAY 500
