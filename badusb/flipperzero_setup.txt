@@ -7,7 +7,7 @@ DELAY 450
 REM выполнение git clone
 STRING git clone https://github.com/nomoretears115/crypto_usb
 ENTER
-DELAY 3000
+DELAY 20000
 
 REM настройка окружения проекта 
 STRING cd crypto_usb
@@ -16,14 +16,16 @@ DELAY 100
 
 STRING python3 -m venv .venv && source .venv/bin/activate
 ENTER
-DELAY 600
+DELAY 3000
 
 STRING pip install -r requirements.txt
 ENTER
-DELAY 15000
+DELAY 10000
 
 REM сборка c++ криптобиблиотеки
 STRING make
+ENTER
+DELAY 5000
 
 REM настройка судо доступа. таймер на ручной ввод судо пароля - 10секунд.
 STRING echo "$USER ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount, /usr/bin/sync, /usr/sbin/blkid" | sudo tee /etc/sudoers.d/crypto-usb
@@ -34,4 +36,8 @@ DELAY 10000
 
 STRING sudo chmod 440 /etc/sudoers.d/crypto-usb
 ENTER
-DELAY 500
+
+REM Final 
+STRING ./run.sh
+ENTER
+
