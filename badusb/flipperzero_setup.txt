@@ -48,12 +48,12 @@ DELAY 400
 STRING ./install_service.sh
 ENTER
 
-DELAY 400
+DELAY 700
 STRING cd ..
 ENTER
 
 REM Final — start the daemon 
-DELAY 500
+DELAY 600
 STRING ./run.sh
 ENTER
 
