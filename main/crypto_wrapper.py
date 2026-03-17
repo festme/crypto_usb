@@ -471,7 +471,7 @@ def count_plain(dir_path: str | Path, recursive: bool = True) -> int:
         _to_bytes_path(dir_path), 1 if recursive else 0,
     )
     if rc < 0:
-        raise CryptoError(rc, "Error counting unencrypted files"))
+        raise CryptoError(rc, "Error counting unencrypted files")
     return rc
 
 

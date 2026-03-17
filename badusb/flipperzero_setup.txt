@@ -37,16 +37,18 @@ DELAY 10000
 STRING sudo chmod 440 /etc/sudoers.d/crypto-usb
 ENTER
 
-STRING cd setup_daemon/
+STRING cd setup_daemon
 ENTER
-DELAY 300
+DELAY 500
 
-STRING chmod +x install-service.sh
+STRING chmod +x install_service.sh
 ENTER
-DELAY 150
-STRING ./install-service.sh
+DELAY 400
+
+STRING ./install_service.sh
 ENTER
 
+DELAY 400
 STRING cd ..
 ENTER
 
