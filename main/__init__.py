@@ -1,5 +1,5 @@
 # main/__init__.py
-# Пакет для основного кода приложения Crypto USB
+# Core package for the Crypto USB application
 #from .daemon import decrypt_usb
 #from .cli import main as cli_main
 

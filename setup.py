@@ -1,6 +1,6 @@
 """
-setup.py — скрипт для установки зависимостей проекта crypto-usb.
-Просто запустите этот файл — все нужные библиотеки установятся автоматически.
+setup.py — dependency installer for the crypto-usb project.
+Just run this file — all required libraries will be installed automatically.
 """
 
 import subprocess
@@ -10,7 +10,7 @@ import time
 import shutil
 
 
-# ── ANSI-цвета ────────────────────────────────────────────────────────────────
+# ── ANSI Colors ───────────────────────────────────────────────────────────────────
 class C:
     RESET  = "\033[0m"
     BOLD   = "\033[1m"
@@ -30,7 +30,7 @@ DEPENDENCIES: list[str] = [
 
 
 def banner() -> None:
-    """Выводит ASCII-баннер проекта."""
+    """Prints the project ASCII banner."""
     term_width = shutil.get_terminal_size().columns
     lines = [
         f"{C.CYAN}{C.BOLD}",
@@ -51,7 +51,7 @@ def banner() -> None:
 
 
 class Spinner:
-    """Анимированный спиннер с подписью."""
+    """Animated spinner with a label."""
 
     _FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
@@ -61,7 +61,7 @@ class Spinner:
         self._thread  = threading.Thread(target=self._spin, daemon=True)
 
     def _spin(self) -> None:
-        """Основной цикл анимации."""
+        """Main animation loop."""
         idx = 0
         while self._running:
             frame = self._FRAMES[idx % len(self._FRAMES)]
@@ -70,13 +70,13 @@ class Spinner:
             time.sleep(0.08)
 
     def start(self) -> "Spinner":
-        """Запускает спиннер."""
+        """Starts the spinner."""
         self._running = True
         self._thread.start()
         return self
 
     def stop(self, *, success: bool = True) -> None:
-        """Останавливает спиннер и выводит результат."""
+        """Stops the spinner and displays the result."""
         self._running = False
         self._thread.join()
         icon  = f"{C.GREEN}✔{C.RESET}" if success else f"{C.RED}✘{C.RESET}"
@@ -85,13 +85,13 @@ class Spinner:
 
 
 def install(package: str) -> bool:
-    """Устанавливает пакет через pip.
+    """Installs a package via pip.
 
     Args:
-        package: Имя пакета для установки.
+        package: Package name to install.
 
     Returns:
-        True если установка прошла успешно, иначе False.
+        True if installation succeeded, False otherwise.
     """
     spinner = Spinner(f"Installing {C.CYAN}{package}{C.RESET}").start()
     try:
@@ -108,7 +108,7 @@ def install(package: str) -> bool:
 
 
 def main() -> None:
-    """Точка входа: выводит баннер и устанавливает все зависимости."""
+    """Entry point: prints the banner and installs all dependencies."""
     banner()
 
     total   = len(DEPENDENCIES)
@@ -122,7 +122,7 @@ def main() -> None:
         if not ok:
             failed.append(pkg)
 
-    # ── итог ──────────────────────────────────────────────────────────────────
+    # ── summary ────────────────────────────────────────────────────────────────────
     term_width = shutil.get_terminal_size().columns
     print(f"\n{C.DIM}{'─' * term_width}{C.RESET}")
 

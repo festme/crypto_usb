@@ -1,5 +1,5 @@
 """
-udev_info.py — обработчик USB-устройств: получение информации и валидация
+udev_info.py — USB device handler: information retrieval and validation.
 """
 import logging
 from pathlib import Path
@@ -31,10 +31,10 @@ from journal import (
 )
 
 def get_connected_usb_devices() -> list[tuple[str, str]]:
-    """Возвращает список подключённых USB-дисков с их fingerprint.
+    """Returns a list of connected USB disks with their fingerprints.
 
     Returns:
-        Список кортежей (fingerprint, описание) для каждого USB-диска.
+        List of tuples (fingerprint, description) for each USB disk.
     """
     context = pyudev.Context()
     devices = []
@@ -49,13 +49,13 @@ def get_connected_usb_devices() -> list[tuple[str, str]]:
 
 
 def get_device_by_fingerprint(fingerprint: str) -> "pyudev.Device | None":
-    """Ищет подключённое USB-устройство по его fingerprint.
+    """Finds a connected USB device by its fingerprint.
 
     Args:
-        fingerprint: Строка вида 'VID:PID:SERIAL'.
+        fingerprint: String in 'VID:PID:SERIAL' format.
 
     Returns:
-        Объект pyudev.Device если найдено, иначе None.
+        pyudev.Device object if found, else None.
     """
     context = pyudev.Context()
     for device in context.list_devices(subsystem='block', DEVTYPE='disk'):
@@ -67,35 +67,35 @@ def get_device_by_fingerprint(fingerprint: str) -> "pyudev.Device | None":
 
 
 def build_usb_fingerprint(device: pyudev.Device) -> str:
-    """Строит уникальный отпечаток USB-устройства из нескольких полей.
+    """Builds a unique USB device fingerprint from several fields.
 
     Args:
-        device: Объект устройства pyudev.
+        device: pyudev device object.
 
     Returns:
-        Строка-отпечаток вида 'VID:PID:SERIAL' или fallback на device_node.
+        Fingerprint string in 'VID:PID:SERIAL' format or fallback to device_node.
     """
-    vendor_id  = device.get('ID_VENDOR_ID', '')   # например: 058f
-    model_id   = device.get('ID_MODEL_ID', '')    # например: 6387
-    serial     = device.get('ID_SERIAL_SHORT', '') # серийник без имени модели
+    vendor_id  = device.get('ID_VENDOR_ID', '')   # e.g.: 058f
+    model_id   = device.get('ID_MODEL_ID', '')    # e.g.: 6387
+    serial     = device.get('ID_SERIAL_SHORT', '') # serial number without model name
 
     if vendor_id and model_id:
-        # Формат: VID:PID:SERIAL — максимально уникален
+        # Format: VID:PID:SERIAL — maximally unique
         return f"{vendor_id}:{model_id}:{serial}"
 
-    # Fallback если udev не отдал VID/PID
+    # Fallback if udev did not provide VID/PID
     return device.get('ID_SERIAL') or device.device_node
 
 def validate_usb_device(device: pyudev.Device) -> bool:
-    """Валидирует подключённое USB-устройство по сохранённому USB_ID.
+    """Validates a connected USB device against the stored USB_ID.
 
     Args:
-        device: Объект устройства pyudev, полученный из монитора.
+        device: pyudev device object from the monitor.
 
     Returns:
-        True если устройство валидно, False иначе.
+        True if the device is valid, False otherwise.
     """
-    # Используем build_usb_fingerprint для получения уникального идентификатора
+    # Use build_usb_fingerprint for unique identification
     usb_id = build_usb_fingerprint(device)
     is_valid = get_check_usb_valid(usb_id)
 
@@ -115,28 +115,28 @@ def validate_usb_device(device: pyudev.Device) -> bool:
 ## class payload
 @dataclass
 class UsbCryptoPayload:
-    device_node: str        # /dev/sdb — путь к блочному устройству
-    fingerprint: str        # VID:PID:SERIAL — для верификации
-    key_hex: str            # 64 hex символа — ключ AES-256
-    method: int             # 0 или 1 — метод шифрования
-    action: str             # "encrypt" / "decrypt
+    device_node: str        # /dev/sdb — block device path
+    fingerprint: str        # VID:PID:SERIAL — for verification
+    key_hex: str            # 64 hex chars — AES-256 key
+    method: int             # 0 or 1 — encryption method
+    action: str             # "encrypt" / "decrypt"
 
 def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
-    """Шифрует все файлы на USB-устройстве.
+    """Encrypts all files on the USB device.
 
-    1. Строит payload с метаданными операции.
-    2. Проверяет и очищает мусор от прерванных сессий.
-    3. Монтирует USB (или использует существующую точку монтирования).
-    4. Шифрует все незашифрованные файлы через C++ криптомодуль.
-    5. Ведёт журнал операции для восстановления при аварийном отключении.
-    6. Размонтирует если монтировали сами.
+    1. Builds a payload with operation metadata.
+    2. Checks and cleans up debris from interrupted sessions.
+    3. Mounts the USB (or uses an existing mount point).
+    4. Encrypts all unencrypted files via the C++ crypto module.
+    5. Maintains an operation journal for crash recovery.
+    6. Unmounts if we mounted it ourselves.
 
     Args:
-        device: Объект устройства pyudev.
-        key_hex: Мастер-ключ в hex-формате.
+        device: pyudev device object.
+        key_hex: Master key in hex format.
 
     Returns:
-        UsbCryptoPayload с метаданными выполненной операции.
+        UsbCryptoPayload with the executed operation metadata.
     """
     logging.info("  → USB encryption started.")
 
@@ -162,13 +162,13 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
     logging.info(f"  → method      : {payload.method} ({'AES-256-GCM' if method == 0 else 'ChaCha20-Poly1305'})")
     logging.info(f"  → action      : {payload.action}")
 
-    # === Реальное шифрование ===
+    # === Actual encryption ===
     mount_point, we_mounted = get_or_mount_usb(payload.device_node)
     if not mount_point:
         logging.error("  ✗ Failed to mount USB. Encryption cancelled.")
         return payload
 
-    # Журнал операции
+    # Operation journal
     journal = OperationJournal(
         fingerprint=finger_print,
         action="encrypt",
@@ -176,7 +176,7 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
     )
 
     try:
-        # Очистка мусора от прошлых прерванных сессий
+        # Clean up debris from previous interrupted sessions
         cleaned = cleanup_cusb_tmp(mount_point)
         if cleaned:
             logging.info(f"  → Cleaned up {cleaned} temp files from previous sessions")
@@ -197,7 +197,7 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
                 logging.info(f"  ✓ [{current}/{total}] {path}")
             else:
                 err_msg = _get_last_error()
-                journal.mark_file_started(path)  # Пометить как незавершённый
+                journal.mark_file_started(path)  # Mark as incomplete
                 logging.info(f"  ✗ [{current}/{total}] {path}")
                 logging.error(f"      └─ code {status}: {err_msg}")
 
@@ -220,24 +220,24 @@ def encrypted_valid_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload
 
 
 def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
-    """Расшифровывает все файлы на USB-устройстве на лету.
+    """Decrypts all files on the USB device in-place.
 
-    Метод шифрования определяется АВТОМАТИЧЕСКИ из заголовка каждого файла.
-    Не нужно знать, был ли файл зашифрован AES-256-GCM или ChaCha20-Poly1305.
+    The encryption method is detected AUTOMATICALLY from each file's header.
+    No need to know whether a file was encrypted with AES-256-GCM or ChaCha20-Poly1305.
 
-    1. Строит payload с метаданными операции.
-    2. Проверяет и очищает мусор от прерванных сессий.
-    3. Монтирует USB (или использует существующую точку монтирования).
-    4. Расшифровывает все зашифрованные (.cusb) файлы через C++ криптомодуль.
-    5. Ведёт журнал операции для восстановления.
-    6. Размонтирует если монтировали сами.
+    1. Builds a payload with operation metadata.
+    2. Checks and cleans up debris from interrupted sessions.
+    3. Mounts the USB (or uses an existing mount point).
+    4. Decrypts all encrypted (.cusb) files via the C++ crypto module.
+    5. Maintains an operation journal for crash recovery.
+    6. Unmounts if we mounted it ourselves.
 
     Args:
-        device: Объект устройства pyudev.
-        key_hex: Мастер-ключ в hex-формате.
+        device: pyudev device object.
+        key_hex: Master key in hex format.
 
     Returns:
-        UsbCryptoPayload с метаданными выполненной операции.
+        UsbCryptoPayload with the executed operation metadata.
     """
     logging.info("  → USB decryption started.")
 
@@ -263,13 +263,13 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
     logging.info(f"  → method      : auto-detect from file header")
     logging.info(f"  → action      : {payload.action}")
 
-    # === Реальная расшифровка на лету ===
+    # === Actual in-place decryption ===
     mount_point, we_mounted = get_or_mount_usb(payload.device_node)
     if not mount_point:
         logging.error("  ✗ Failed to mount USB. Decryption cancelled.")
         return payload
 
-    # Журнал операции
+    # Operation journal
     journal = OperationJournal(
         fingerprint=finger_print,
         action="decrypt",
@@ -277,7 +277,7 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
     )
 
     try:
-        # Очистка мусора от прошлых прерванных сессий
+        # Clean up debris from previous interrupted sessions
         cleaned = cleanup_cusb_tmp(mount_point)
         if cleaned:
             logging.info(f"  → Cleaned up {cleaned} temp files from previous sessions")
@@ -323,10 +323,10 @@ def decrypt_usb(device: pyudev.Device, key_hex: str) -> UsbCryptoPayload:
     return payload
 
 def status_valid_usb() -> bool:
-    """Проверяет, вставлено ли хотя бы одно зарегистрированное USB-устройство.
+    """Checks if at least one registered USB device is currently connected.
 
     Returns:
-        True если среди подключённых есть валидное устройство, False иначе.
+        True if a valid device is among the connected ones, False otherwise.
     """
     for fingerprint, _ in get_connected_usb_devices():
         if get_check_usb_valid(fingerprint):

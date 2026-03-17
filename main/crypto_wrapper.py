@@ -1,19 +1,19 @@
 """
-crypto_wrapper.py — Python-обёртка для libcrypto_usb.so (ctypes).
+crypto_wrapper.py — Python wrapper for libcrypto_usb.so (ctypes).
 
-Предоставляет чистый Python API для шифрования / расшифровки файлов и буферов.
-Загружает скомпилированную библиотеку из той же директории.
+Provides a clean Python API for encrypting/decrypting files and buffers.
+Loads the compiled library from the same directory.
 
-Использование:
+Usage:
     from crypto_wrapper import encrypt_file, decrypt_file, encrypt_bytes, decrypt_bytes
 
-    # Шифрование файла
+    # Encrypt a file
     encrypt_file("/mnt/usb/secret.txt", "/mnt/usb/secret.txt.cusb", key_hex)
 
-    # Расшифровка файла
+    # Decrypt a file
     decrypt_file("/mnt/usb/secret.txt.cusb", "/tmp/secret.txt", key_hex)
 
-    # Шифрование данных в памяти (для pipe / на лету)
+    # Encrypt data in memory (for pipe / on the fly)
     encrypted = encrypt_bytes(b"hello world", key_hex)
     decrypted = decrypt_bytes(encrypted, key_hex)
 """
@@ -24,27 +24,27 @@ from pathlib import Path
 from typing import Optional, Callable
 
 
-# ==================== Загрузка библиотеки ====================
+# ==================== Library Loading ====================
 
 _LIB_DIR = Path(__file__).parent
 _LIB_PATH = _LIB_DIR / "libcrypto_usb.so"
 
 if not _LIB_PATH.exists():
     raise FileNotFoundError(
-        f"Библиотека {_LIB_PATH} не найдена.\n"
-        "Скомпилируй: make (из корня проекта)"
+        f"Library {_LIB_PATH} not found.\n"
+        "Build it: make (from project root)"
     )
 
 _lib = ctypes.CDLL(str(_LIB_PATH))
 
 
-# ==================== Типы ====================
+# ==================== Types ====================
 
 _uint8_p  = POINTER(c_uint8)
 _uint8_pp = POINTER(_uint8_p)
 
 
-# ==================== Сигнатуры функций ====================
+# ==================== Function Signatures ====================
 
 # crypto_encrypt_file(in_path, out_path, key_hex, method) -> int
 _lib.crypto_encrypt_file.argtypes = [c_char_p, c_char_p, c_char_p, c_int]
@@ -95,13 +95,13 @@ _lib.crypto_verify_header.argtypes = [c_char_p]
 _lib.crypto_verify_header.restype  = c_int
 
 
-# --- decrypt_usb.cpp: новые функции ---
+# --- decrypt_usb.cpp: directory functions ---
 
 # crypto_detect_method(path) -> int
 _lib.crypto_detect_method.argtypes = [c_char_p]
 _lib.crypto_detect_method.restype  = c_int
 
-# Тип callback для прогресса
+# Progress callback type
 PROGRESS_FN = ctypes.CFUNCTYPE(None, c_char_p, c_int, c_int, c_int)
 
 # crypto_process_directory(dir, key, action, method, recursive, callback) -> int
@@ -127,7 +127,7 @@ _lib.crypto_fs_get_error.argtypes = []
 _lib.crypto_fs_get_error.restype  = c_char_p
 
 
-# ==================== Константы (коды ошибок) ====================
+# ==================== Constants (Error Codes) ====================
 
 RC_OK          =  0
 RC_ERR_OPENSSL = -1
@@ -138,38 +138,38 @@ RC_ERR_AUTH    = -5
 RC_ERR_VERSION = -6
 RC_ERR_ALLOC   = -7
 
-# Метод шифрования
+# Encryption method
 METHOD_AES_256_GCM       = 0
 METHOD_CHACHA20_POLY1305 = 1
 
 
-# ==================== Исключения ====================
+# ==================== Exceptions ====================
 
 class CryptoError(Exception):
-    """Базовое исключение криптомодуля."""
+    """Base crypto module exception."""
 
     def __init__(self, code: int, message: str):
         self.code = code
-        super().__init__(f"[код {code}] {message}")
+        super().__init__(f"[code {code}] {message}")
 
 
 class CryptoAuthError(CryptoError):
-    """Аутентификация провалена — данные повреждены или ключ неверный."""
+    """Authentication failed — data is corrupted or the key is wrong."""
     pass
 
 
-# ==================== Внутренние утилиты ====================
+# ==================== Internal Utilities ====================
 
 def _get_last_error() -> str:
-    """Получает описание последней ошибки из C-библиотеки."""
+    """Gets the last error description from the C library."""
     err = _lib.crypto_get_error()
     if err:
         return err.decode("utf-8", errors="replace")
-    return "неизвестная ошибка"
+    return "unknown error"
 
 
 def _check(rc: int) -> None:
-    """Проверяет код возврата, выбрасывает исключение при ошибке."""
+    """Checks the return code and raises an exception on error."""
     if rc == RC_OK:
         return
     msg = _get_last_error()
@@ -179,27 +179,27 @@ def _check(rc: int) -> None:
 
 
 def _to_bytes_path(path: str | Path) -> bytes:
-    """Конвертирует путь в bytes для C-функции."""
+    """Converts a path to bytes for the C function."""
     return str(path).encode("utf-8")
 
 
-# ==================== Публичный API ====================
+# ==================== Public API ====================
 
 def encrypt_file(input_path: str | Path,
                  output_path: str | Path,
                  key_hex: str,
                  method: int = METHOD_AES_256_GCM) -> None:
-    """Шифрует файл.
+    """Encrypts a file.
 
     Args:
-        input_path: Путь к исходному файлу.
-        output_path: Путь к выходному зашифрованному файлу.
-        key_hex: Мастер-ключ в hex-формате.
-        method: Метод шифрования (0=AES-256-GCM, 1=ChaCha20-Poly1305).
+        input_path: Path to the source file.
+        output_path: Path to the encrypted output file.
+        key_hex: Master key in hex format.
+        method: Encryption method (0=AES-256-GCM, 1=ChaCha20-Poly1305).
 
     Raises:
-        CryptoError: При ошибке шифрования.
-        CryptoAuthError: Не возникает при шифровании.
+        CryptoError: On encryption error.
+        CryptoAuthError: Does not occur during encryption.
     """
     rc = _lib.crypto_encrypt_file(
         _to_bytes_path(input_path),
@@ -213,16 +213,16 @@ def encrypt_file(input_path: str | Path,
 def decrypt_file(input_path: str | Path,
                  output_path: str | Path,
                  key_hex: str) -> None:
-    """Расшифровывает файл. Метод определяется из заголовка автоматически.
+    """Decrypts a file. Method is detected from the header automatically.
 
     Args:
-        input_path: Путь к зашифрованному файлу (.cusb).
-        output_path: Путь к выходному расшифрованному файлу.
-        key_hex: Мастер-ключ в hex-формате.
+        input_path: Path to the encrypted file (.cusb).
+        output_path: Path to the decrypted output file.
+        key_hex: Master key in hex format.
 
     Raises:
-        CryptoError: При ошибке расшифровки.
-        CryptoAuthError: При неверном ключе или повреждённых данных.
+        CryptoError: On decryption error.
+        CryptoAuthError: On wrong key or corrupted data.
     """
     rc = _lib.crypto_decrypt_file(
         _to_bytes_path(input_path),
@@ -235,15 +235,15 @@ def decrypt_file(input_path: str | Path,
 def encrypt_file_inplace(path: str | Path,
                          key_hex: str,
                          method: int = METHOD_AES_256_GCM) -> None:
-    """Шифрует файл на месте (атомарная замена через temp файл).
+    """Encrypts a file in-place (atomic replacement via temp file).
 
     Args:
-        path: Путь к файлу (будет перезаписан зашифрованной версией).
-        key_hex: Мастер-ключ в hex-формате.
-        method: Метод шифрования.
+        path: Path to the file (will be overwritten with the encrypted version).
+        key_hex: Master key in hex format.
+        method: Encryption method.
 
     Raises:
-        CryptoError: При ошибке. Оригинальный файл не тронут.
+        CryptoError: On error. The original file remains untouched.
     """
     rc = _lib.crypto_encrypt_file_inplace(
         _to_bytes_path(path),
@@ -254,15 +254,15 @@ def encrypt_file_inplace(path: str | Path,
 
 
 def decrypt_file_inplace(path: str | Path, key_hex: str) -> None:
-    """Расшифровывает файл на месте (атомарная замена через temp файл).
+    """Decrypts a file in-place (atomic replacement via temp file).
 
     Args:
-        path: Путь к зашифрованному файлу.
-        key_hex: Мастер-ключ в hex-формате.
+        path: Path to the encrypted file.
+        key_hex: Master key in hex format.
 
     Raises:
-        CryptoError: При ошибке. Оригинальный файл не тронут.
-        CryptoAuthError: При неверном ключе. Оригинальный файл не тронут.
+        CryptoError: On error. The original file remains untouched.
+        CryptoAuthError: On wrong key. The original file remains untouched.
     """
     rc = _lib.crypto_decrypt_file_inplace(
         _to_bytes_path(path),
@@ -274,18 +274,18 @@ def decrypt_file_inplace(path: str | Path, key_hex: str) -> None:
 def encrypt_bytes(data: bytes,
                   key_hex: str,
                   method: int = METHOD_AES_256_GCM) -> bytes:
-    """Шифрует данные в памяти (для pipe / на лету).
+    """Encrypts data in memory (for pipe / on the fly).
 
     Args:
-        data: Исходные данные.
-        key_hex: Мастер-ключ в hex-формате.
-        method: Метод шифрования.
+        data: Source data.
+        key_hex: Master key in hex format.
+        method: Encryption method.
 
     Returns:
-        bytes: Зашифрованные данные (заголовок + шифротекст + auth tag).
+        bytes: Encrypted data (header + ciphertext + auth tag).
 
     Raises:
-        CryptoError: При ошибке шифрования.
+        CryptoError: On encryption error.
     """
     in_buf = (c_uint8 * len(data))(*data) if data else (c_uint8 * 0)()
     out_ptr = _uint8_p()
@@ -308,20 +308,20 @@ def encrypt_bytes(data: bytes,
 
 
 def decrypt_bytes(data: bytes, key_hex: str) -> bytes:
-    """Расшифровывает данные в памяти (для pipe / на лету).
+    """Decrypts data in memory (for pipe / on the fly).
 
-    При провале аутентификации данные НЕ возвращаются (безопасно).
+    On authentication failure, no data is returned (safe behavior).
 
     Args:
-        data: Зашифрованные данные (включая заголовок и auth tag).
-        key_hex: Мастер-ключ в hex-формате.
+        data: Encrypted data (including header and auth tag).
+        key_hex: Master key in hex format.
 
     Returns:
-        bytes: Расшифрованные данные.
+        bytes: Decrypted data.
 
     Raises:
-        CryptoAuthError: При неверном ключе или повреждённых данных.
-        CryptoError: При других ошибках.
+        CryptoAuthError: On wrong key or corrupted data.
+        CryptoError: On other errors.
     """
     in_buf = (c_uint8 * len(data))(*data)
     out_ptr = _uint8_p()
@@ -343,46 +343,46 @@ def decrypt_bytes(data: bytes, key_hex: str) -> bytes:
 
 
 def is_encrypted(path: str | Path) -> bool:
-    """Проверяет, является ли файл зашифрованным (валидный заголовок CUSB).
+    """Checks if a file is encrypted (valid CUSB header).
 
-    Не выполняет расшифровку — только проверка формата заголовка.
+    Does not perform decryption — only checks the header format.
 
     Args:
-        path: Путь к файлу.
+        path: Path to the file.
 
     Returns:
-        True если файл зашифрован данной программой, False иначе.
+        True if the file was encrypted by this program, False otherwise.
     """
     return _lib.crypto_verify_header(_to_bytes_path(path)) == RC_OK
 
 
 def get_version() -> str:
-    """Возвращает строку версии криптомодуля.
+    """Returns the crypto module version string.
 
     Returns:
-        Строка с информацией о версии и поддерживаемых алгоритмах.
+        String with version information and supported algorithms.
     """
     return _lib.crypto_version().decode("utf-8")
 
 
-# ==================== Директорийные операции (decrypt_usb.cpp) ====================
+# ==================== Directory Operations (decrypt_usb.cpp) ====================
 
 def detect_method(path: str | Path) -> int:
-    """Определяет метод шифрования из заголовка файла.
+    """Detects the encryption method from a file's header.
 
     Args:
-        path: Путь к зашифрованному файлу.
+        path: Path to the encrypted file.
 
     Returns:
         0 = AES-256-GCM, 1 = ChaCha20-Poly1305.
 
     Raises:
-        CryptoError: Если файл не зашифрован или повреждён.
+        CryptoError: If the file is not encrypted or is corrupted.
     """
     rc = _lib.crypto_detect_method(_to_bytes_path(path))
     if rc < 0:
         msg = _lib.crypto_fs_get_error()
-        msg = msg.decode("utf-8", errors="replace") if msg else "неизвестная ошибка"
+        msg = msg.decode("utf-8", errors="replace") if msg else "unknown error"
         raise CryptoError(rc, msg)
     return rc
 
@@ -395,26 +395,26 @@ def process_directory(
     recursive: bool = True,
     on_progress: Optional["Callable[[str, int, int, int], None]"] = None,
 ) -> int:
-    """Обрабатывает все файлы в директории (шифрование / расшифровка).
+    """Processes all files in a directory (encryption / decryption).
 
-    При расшифровке метод определяется автоматически из заголовка каждого файла.
-    Оптимизировано для USB: sequential readahead + prefetch следующего файла.
+    For decryption, the method is detected automatically from each file's header.
+    Optimized for USB: sequential readahead + prefetch of the next file.
 
     Args:
-        dir_path: Путь к директории (точка монтирования USB).
-        key_hex: Мастер-ключ в hex-формате.
-        action: 0 = зашифровать, 1 = расшифровать.
-        method: Метод шифрования (только для action=0).
-        recursive: Рекурсивный обход поддиректорий.
+        dir_path: Path to the directory (USB mount point).
+        key_hex: Master key in hex format.
+        action: 0 = encrypt, 1 = decrypt.
+        method: Encryption method (only for action=0).
+        recursive: Recursive directory traversal.
         on_progress: Callback(file_path, current, total, status).
 
     Returns:
-        Количество успешно обработанных файлов.
+        Number of successfully processed files.
 
     Raises:
-        CryptoError: При критической ошибке (невалидная директория и т.д.).
+        CryptoError: On critical error (invalid directory, etc.).
     """
-    # Сохраняем ссылку на callback чтобы GC не собрал его
+    # Keep a reference to the callback to prevent GC from collecting it
     if on_progress:
         def _cb(path_b: bytes, current: int, total: int, status: int) -> None:
             on_progress(path_b.decode("utf-8", errors="replace"),
@@ -434,57 +434,57 @@ def process_directory(
 
     if rc < 0:
         msg = _lib.crypto_fs_get_error()
-        msg = msg.decode("utf-8", errors="replace") if msg else "неизвестная ошибка"
+        msg = msg.decode("utf-8", errors="replace") if msg else "unknown error"
         raise CryptoError(rc, msg)
     return rc
 
 
 def count_encrypted(dir_path: str | Path, recursive: bool = True) -> int:
-    """Считает зашифрованные файлы в директории.
+    """Counts encrypted files in a directory.
 
     Args:
-        dir_path: Путь к директории.
-        recursive: Рекурсивный подсчёт.
+        dir_path: Path to the directory.
+        recursive: Recursive counting.
 
     Returns:
-        Количество файлов с валидным заголовком CUSB.
+        Number of files with a valid CUSB header.
     """
     rc = _lib.crypto_count_encrypted(
         _to_bytes_path(dir_path), 1 if recursive else 0,
     )
     if rc < 0:
-        raise CryptoError(rc, "Ошибка подсчёта зашифрованных файлов")
+        raise CryptoError(rc, "Error counting encrypted files")
     return rc
 
 
 def count_plain(dir_path: str | Path, recursive: bool = True) -> int:
-    """Считает незашифрованные файлы в директории.
+    """Counts unencrypted files in a directory.
 
     Args:
-        dir_path: Путь к директории.
-        recursive: Рекурсивный подсчёт.
+        dir_path: Path to the directory.
+        recursive: Recursive counting.
 
     Returns:
-        Количество обычных файлов без заголовка CUSB.
+        Number of regular files without a CUSB header.
     """
     rc = _lib.crypto_count_plain(
         _to_bytes_path(dir_path), 1 if recursive else 0,
     )
     if rc < 0:
-        raise CryptoError(rc, "Ошибка подсчёта незашифрованных файлов")
+        raise CryptoError(rc, "Error counting unencrypted files"))
     return rc
 
 
 def has_aes_ni() -> bool:
-    """Проверяет аппаратную поддержку AES-NI.
+    """Checks for hardware AES-NI support.
 
     Returns:
-        True если CPU поддерживает AES-NI (аппаратное ускорение AES).
+        True if the CPU supports AES-NI (hardware AES acceleration).
     """
     return _lib.crypto_has_aes_ni() == 1
 
 
-# ==================== USB Mount хелперы ====================
+# ==================== USB Mount Helpers ====================
 
 import subprocess
 import tempfile
@@ -492,14 +492,14 @@ import logging
 
 
 def find_usb_partitions(device_node: str) -> list[str]:
-    """Находит разделы USB-устройства.
+    """Finds partitions on a USB device.
 
     Args:
-        device_node: Путь к блочному устройству (например, /dev/sdb).
+        device_node: Path to the block device (e.g., /dev/sdb).
 
     Returns:
-        Список путей к разделам (например, ['/dev/sdb1', '/dev/sdb2']).
-        Если разделов нет — возвращает [device_node] (superfloppy).
+        List of partition paths (e.g., ['/dev/sdb1', '/dev/sdb2']).
+        If no partitions found — returns [device_node] (superfloppy).
     """
     try:
         result = subprocess.run(
@@ -517,13 +517,13 @@ def find_usb_partitions(device_node: str) -> list[str]:
 
 
 def get_mount_point(partition: str) -> str | None:
-    """Проверяет, смонтирован ли раздел, и возвращает точку монтирования.
+    """Checks if a partition is mounted and returns the mount point.
 
     Args:
-        partition: Путь к разделу (например, /dev/sdb1).
+        partition: Path to the partition (e.g., /dev/sdb1).
 
     Returns:
-        Путь монтирования или None если не смонтирован.
+        Mount path or None if not mounted.
     """
     try:
         result = subprocess.run(
@@ -537,13 +537,13 @@ def get_mount_point(partition: str) -> str | None:
 
 
 def _is_mount_readonly(mount_point: str) -> bool:
-    """Проверяет, смонтирована ли точка в read-only.
+    """Checks if the mount point is read-only.
 
     Args:
-        mount_point: Путь к точке монтирования.
+        mount_point: Path to the mount point.
 
     Returns:
-        True если ФС смонтирована в ro, False если rw или не определено.
+        True if the filesystem is mounted as ro, False if rw or undetermined.
     """
     try:
         result = subprocess.run(
@@ -551,24 +551,24 @@ def _is_mount_readonly(mount_point: str) -> bool:
             capture_output=True, text=True, timeout=5,
         )
         opts = result.stdout.strip()
-        # Опции вида "ro,nosuid,nodev,relatime,..." — проверяем первый токен
+        # Options like "ro,nosuid,nodev,relatime,..." — check the first token
         return opts.startswith("ro,") or opts == "ro"
     except (subprocess.SubprocessError, OSError):
         return False
 
 
 def _remount_rw(partition: str, mount_point: str) -> bool:
-    """Перемонтирует раздел в read-write режим.
+    """Remounts a partition as read-write.
 
-    Используется когда DE (udisks2) смонтировал ФС в ro из-за
-    dirty-бита FAT32 после аварийного извлечения.
+    Used when a desktop environment (udisks2) mounted the filesystem as ro
+    due to a FAT32 dirty bit after an unexpected removal.
 
     Args:
-        partition: Путь к разделу (например, /dev/sdb1).
-        mount_point: Текущая точка монтирования.
+        partition: Path to the partition (e.g., /dev/sdb1).
+        mount_point: Current mount point.
 
     Returns:
-        True при успешном перемонтировании, False при ошибке.
+        True on successful remount, False on error.
     """
     import os
     mount_cmd = ["mount"] if os.geteuid() == 0 else ["sudo", "mount"]
@@ -589,17 +589,17 @@ def _remount_rw(partition: str, mount_point: str) -> bool:
 
 
 def _detect_fs_type(partition: str) -> str | None:
-    """Определяет тип файловой системы раздела через blkid.
+    """Detects the filesystem type of a partition via blkid.
 
     Args:
-        partition: Путь к разделу (например, /dev/sdb1).
+        partition: Path to the partition (e.g., /dev/sdb1).
 
     Returns:
-        Тип ФС в нижнем регистре ('vfat', 'exfat', 'ntfs', 'ext4' и т.д.)
-        или None при ошибке.
+        Filesystem type in lowercase ('vfat', 'exfat', 'ntfs', 'ext4', etc.)
+        or None on error.
     """
     import os
-    # blkid может потребовать root для чтения суперблока
+    # blkid may require root to read the superblock
     cmd = ["blkid"] if os.geteuid() == 0 else ["sudo", "blkid"]
     try:
         result = subprocess.run(
@@ -612,24 +612,23 @@ def _detect_fs_type(partition: str) -> str | None:
 
 
 def mount_partition(partition: str) -> str | None:
-    """Монтирует раздел во временную директорию.
+    """Mounts a partition to a temporary directory.
 
-    Для FAT32/exFAT/NTFS автоматически добавляет uid/gid текущего
-    пользователя, чтобы файлы были доступны для чтения и записи
-    без root-прав.
+    For FAT32/exFAT/NTFS, automatically adds uid/gid of the current
+    user so files are accessible for reading and writing without root.
 
     Args:
-        partition: Путь к разделу (например, /dev/sdb1).
+        partition: Path to the partition (e.g., /dev/sdb1).
 
     Returns:
-        Путь к точке монтирования или None при ошибке.
+        Path to the mount point or None on error.
     """
     import os
     mount_dir = tempfile.mkdtemp(prefix="cusb_mount_")
-    # Если запущены не от root — используем sudo (разрешено через /etc/sudoers.d/crypto-usb)
+    # If not running as root — use sudo (permitted via /etc/sudoers.d/crypto-usb)
     mount_cmd = ["mount"] if os.geteuid() == 0 else ["sudo", "mount"]
 
-    # FAT/exFAT/NTFS не имеют POSIX-прав — нужно явно указать uid/gid
+    # FAT/exFAT/NTFS lack POSIX permissions — need explicit uid/gid
     fs_type = _detect_fs_type(partition)
     mount_opts: list[str] = []
     if fs_type in ("vfat", "fat32", "fat16", "exfat", "ntfs", "fuseblk"):
@@ -659,28 +658,28 @@ def mount_partition(partition: str) -> str | None:
 
 
 def unmount_partition(mount_point: str) -> bool:
-    """Размонтирует раздел и удаляет временную директорию.
+    """Unmounts a partition and removes the temporary directory.
 
     Args:
-        mount_point: Путь к точке монтирования.
+        mount_point: Path to the mount point.
 
     Returns:
-        True при успехе, False при ошибке.
+        True on success, False on error.
     """
     try:
         import os
-        # Если запущены не от root — используем sudo (разрешено через /etc/sudoers.d/crypto-usb)
+        # If not running as root — use sudo (permitted via /etc/sudoers.d/crypto-usb)
         _use_sudo = os.geteuid() != 0
         sync_cmd  = ["sudo", "sync"]  if _use_sudo else ["sync"]
         umount_cmd = ["sudo", "umount"] if _use_sudo else ["umount"]
-        # sync перед размонтированием — гарантия записи на USB
+        # Sync before unmounting — guarantee write to USB
         subprocess.run(sync_cmd, timeout=30)
         subprocess.run(
             umount_cmd + [mount_point],
             capture_output=True, text=True, timeout=10,
             check=True,
         )
-        # Удаляем temp-директорию если создавали сами
+        # Remove the temp directory if we created it
         mp = Path(mount_point)
         if mp.exists() and str(mp).startswith("/tmp/cusb_mount_"):
             mp.rmdir()
@@ -692,35 +691,35 @@ def unmount_partition(mount_point: str) -> bool:
 
 
 def get_or_mount_usb(device_node: str) -> tuple[str | None, bool]:
-    """Находит или монтирует первый раздел USB-устройства с правами rw.
+    """Finds or mounts the first partition of a USB device with rw permissions.
 
-    Логика:
-    1. Если раздел уже смонтирован (DE автомонтирование):
-       a) rw → используем как есть.
-       b) ro → пробуем remount rw; если не получилось →
-          размонтируем DE mount и монтируем сами с rw.
-    2. Если не смонтирован → монтируем сами.
+    Logic:
+    1. If the partition is already mounted (DE auto-mount):
+       a) rw → use as-is.
+       b) ro → try remount rw; if that fails →
+          unmount the DE mount and mount ourselves with rw.
+    2. If not mounted → mount ourselves.
 
     Args:
-        device_node: Путь к блочному устройству (/dev/sdb).
+        device_node: Path to the block device (/dev/sdb).
 
     Returns:
         Tuple (mount_point, need_unmount).
-        mount_point = None при ошибке.
-        need_unmount = True если мы смонтировали сами (или перемонтировали).
+        mount_point = None on error.
+        need_unmount = True if we mounted it ourselves (or remounted).
     """
     partitions = find_usb_partitions(device_node)
     if not partitions:
         logging.error(f"✗ No partitions found on {device_node}")
         return None, False
 
-    # Берём первый раздел
+    # Take the first partition
     partition = partitions[0]
 
-    # Проверяем, смонтирован ли уже (DE / udisks2)
+    # Check if already mounted (DE / udisks2)
     existing = get_mount_point(partition)
     if existing:
-        # Проверяем, не в read-only ли ФС
+        # Check if filesystem is read-only
         if _is_mount_readonly(existing):
             logging.warning(f"  → {partition} mounted READ-ONLY ({existing})")
             logging.info("  → Attempting remount as rw...")
@@ -733,11 +732,11 @@ def get_or_mount_usb(device_node: str) -> tuple[str | None, bool]:
             # remount failed → unmount DE and mount ourselves
             logging.info("  → Unmounting DE-mount, remounting with rw...")
             unmount_partition(existing)
-            # Теперь монтируем сами (ниже)
+            # Now mount ourselves (below)
         else:
             logging.info(f"→ Partition {partition} already mounted at {existing}")
             return existing, False
 
-    # Монтируем сами (с uid/gid для FAT/exFAT/NTFS)
+    # Mount ourselves (with uid/gid for FAT/exFAT/NTFS)
     mount_point = mount_partition(partition)
     return mount_point, mount_point is not None

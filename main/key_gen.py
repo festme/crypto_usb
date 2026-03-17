@@ -5,45 +5,45 @@ import secrets
 
 def key_gen_hex():
     """
-    Генерирует криптографически стойкий ключ шифрования.
+    Generates a cryptographically secure encryption key.
     
     Returns:
-        str: Ключ в формате hex (64 символа, 32 байта)
+        str: Key in hex format (64 characters, 32 bytes)
     
     Security:
-        - Использует os.urandom() через Fernet (источник энтропии ядра Linux)
-        - Размер ключа: 256 бит (стандарт AES-256)
-        - Подходит для шифрования критичных данных
+        - Uses os.urandom() via Fernet (Linux kernel entropy source)
+        - Key size: 256 bits (AES-256 standard)
+        - Suitable for encrypting sensitive data
     """
-    key = Fernet.generate_key()  # 32 байта криптостойкого ключа
+    key = Fernet.generate_key()  # 32 bytes of cryptographically secure key
     return key.hex()
 
 
 def key_gen_base64():
     """
-    Генерирует ключ в стандартном формате Fernet (base64).
+    Generates a key in standard Fernet format (base64).
     
     Returns:
-        bytes: Ключ в формате base64 (44 символа)
+        bytes: Key in base64 format (44 characters)
     
     Note:
-        Этот формат можно напрямую использовать с Fernet(key)
+        This format can be used directly with Fernet(key)
     """
     return Fernet.generate_key()
 
 
 def secure_random_bytes(length: int = 32):
     """
-    Генерирует криптографически стойкие случайные байты.
+    Generates cryptographically secure random bytes.
     
     Args:
-        length: Количество байтов (по умолчанию 32)
+        length: Number of bytes (default 32)
     
     Returns:
-        bytes: Случайные байты из /dev/urandom
+        bytes: Random bytes from /dev/urandom
     
     Security:
-        - Использует secrets.token_bytes() (Python 3.6+)
-        - Подходит для паролей, токенов, солей
+        - Uses secrets.token_bytes() (Python 3.6+)
+        - Suitable for passwords, tokens, salts
     """
     return secrets.token_bytes(length)  

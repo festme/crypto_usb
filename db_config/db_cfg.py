@@ -1,21 +1,21 @@
 """
-db_cfg.py — работа с базой данных конфигурации
+db_cfg.py — configuration database operations.
 """
 import sqlite3
 from pathlib import Path
 from typing import Optional
 
-# Путь к БД в корне проекта
+# Database path in the project root
 DB_PATH = Path(__file__).parent.parent / 'config.db'
 
-# Глобальное подключение (создается один раз при импорте)
+# Global connection (created once on import)
 db: sqlite3.Connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
-db.row_factory = sqlite3.Row  # Доступ к полям по имени
+db.row_factory = sqlite3.Row  # Access fields by name
 cur: sqlite3.Cursor = db.cursor()
 
 
 def init_db() -> None:
-    """Инициализация БД и создание дефолтной записи, если её нет."""
+    """Initializes the database and creates a default record if none exists."""
     cur.execute('''
     CREATE TABLE IF NOT EXISTS settings (
         USB_ID TEXT,
@@ -25,76 +25,76 @@ def init_db() -> None:
     )
     ''')
 
-    # Миграция: добавляем колонку если её нет (обновление с предыдущей версии)
+    # Migration: add column if missing (upgrade from previous version)
     try:
         cur.execute("SELECT AUTO_DECRYPT_MODE FROM settings LIMIT 1")
     except sqlite3.OperationalError:
         cur.execute("ALTER TABLE settings ADD COLUMN AUTO_DECRYPT_MODE INTEGER DEFAULT 0")
 
-    # Проверяем, есть ли хотя бы одна запись
+    # Check if at least one record exists
     cur.execute("SELECT COUNT(*) FROM settings")
     count = cur.fetchone()[0]
     
-    # Если записей нет, создаём дефолтную
+    # If no records exist, create a default one
     if count == 0:
         cur.execute("INSERT INTO settings (USB_ID, PASSWORD, AUTO_DECRYPT_MODE) VALUES (NULL, 0, 0)")
     
     db.commit()
 
-# password
+# usb_id
 def get_setting_usb() -> Optional[str]:
-    """Получает USB_ID из настроек."""
+    """Returns the USB_ID from settings."""
     cur.execute("SELECT USB_ID FROM settings LIMIT 1")
     result = cur.fetchone()
     return result[0] if result else None
-# valid
+# validation
 def get_check_usb_valid(usb_id: str) -> bool:
-    """Проверяет, совпадает ли usb_id с сохранённым в БД.
+    """Checks if the given usb_id matches the one stored in the database.
 
     Args:
-        usb_id: Идентификатор проверяемого USB-устройства.
+        usb_id: Identifier of the USB device to check.
 
     Returns:
-        True если usb_id совпадает с сохранённым, иначе False.
+        True if usb_id matches the stored value, False otherwise.
     """
     valid_usb = get_setting_usb()
     return valid_usb == usb_id
 
-#password
+# encryption method
 def get_setting_pass() -> Optional[int]:
-    """Получает метод пароля из настроек."""
+    """Returns the encryption method from settings."""
     cur.execute("SELECT PASSWORD FROM settings LIMIT 1")
     result = cur.fetchone()
     return result[0] if result else None
 
 def get_password_setting() -> Optional[int]:
-    """Получает настройку пароля из настроек."""
+    """Returns the password visibility setting."""
     cur.execute("SELECT PASSWORD_SETTING FROM settings LIMIT 1")
     result = cur.fetchone()
     return result[0] if result else None
-# update
+# update operations
 def update_setting_usb(usb_id: Optional[str]) -> None:
-    """Обновляет USB_ID в настройках."""
+    """Updates the USB_ID in settings."""
     cur.execute("UPDATE settings SET USB_ID = ?", (usb_id,))
     db.commit()
 
 
 def update_setting_pass(password: int) -> None:
-    """Обновляет метод пароля в настройках."""
+    """Updates the encryption method in settings."""
     cur.execute("UPDATE settings SET PASSWORD = ?", (password,))
     db.commit()
 
 def update_password_setting(password_setting: int) -> None:
-    """Обновляет настройку показа пароля в настройках."""
+    """Updates the password visibility setting."""
     cur.execute("UPDATE settings SET PASSWORD_SETTING = ?", (password_setting,))
     db.commit()
 
 
 def get_auto_decrypt_mode() -> int:
-    """Получает режим авто-расшифровки.
+    """Returns the auto-decrypt mode.
 
     Returns:
-        0 = авто (key.txt), 1 = по паролю, 2 = выключена.
+        0 = auto (key.txt), 1 = password, 2 = disabled.
     """
     cur.execute("SELECT AUTO_DECRYPT_MODE FROM settings LIMIT 1")
     result = cur.fetchone()
@@ -102,18 +102,18 @@ def get_auto_decrypt_mode() -> int:
 
 
 def update_auto_decrypt_mode(mode: int) -> None:
-    """Обновляет режим авто-расшифровки.
+    """Updates the auto-decrypt mode.
 
     Args:
-        mode: 0 = авто (key.txt), 1 = по паролю, 2 = выключена.
+        mode: 0 = auto (key.txt), 1 = password, 2 = disabled.
     """
     cur.execute("UPDATE settings SET AUTO_DECRYPT_MODE = ?", (mode,))
     db.commit()
 
-# close
+# cleanup
 def close_db() -> None:
-    """Закрывает подключение к БД."""
-    db.commit()  # Сохраняем изменения перед закрытием
+    """Closes the database connection."""
+    db.commit()  # Save changes before closing
     db.close()
 
 

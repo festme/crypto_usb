@@ -1,5 +1,5 @@
 """
-daemon.py — демон для автоматической расшифровки USB-накопителя при подключении
+daemon.py — background daemon for automatic USB drive encryption/decryption on connect.
 """
 import logging
 import threading
@@ -58,16 +58,16 @@ logging.basicConfig(
     ]
 )
 
-# Имена режимов авто-расшифровки
+# Auto-decrypt mode display names
 AUTO_DECRYPT_NAMES: dict[int, str] = {
     0: "AUTO",
     1: "PASSWORD | KEY.txt + PASSWORD",
     2: "OFF",
 }
 
-# --- Глобальное состояние для межпоточного взаимодействия ---
-# Когда режим = 1 (по паролю) и USB вставлена, монитор ставит событие,
-# а input-поток запрашивает пароль у пользователя.
+# --- Global state for inter-thread communication ---
+# When mode = 1 (password) and USB is plugged in, the monitor sets an event,
+# and the input thread prompts the user for a password.
 _pending_password_event = threading.Event()
 _pending_device_lock = threading.Lock()
 _pending_device: pyudev.Device | None = None
@@ -76,14 +76,14 @@ _pending_password_ready = threading.Event()
 
 
 def _get_effective_key(password: str | None = None) -> str:
-    """Возвращает эффективный ключ шифрования.
+    """Returns the effective encryption key.
 
     Args:
-        password: Пароль пользователя (если режим 1).
-                  None = использовать только key.txt.
+        password: User password (for mode 1).
+                  None = use key.txt only.
 
     Returns:
-        Hex-строка ключа для передачи в C++ криптомодуль.
+        Hex string of the key for the C++ crypto module.
     """
     file_key = get_key()
     if password:
@@ -92,7 +92,7 @@ def _get_effective_key(password: str | None = None) -> str:
 
 
 def _show_menu() -> None:
-    """Выводит интерактивное меню."""
+    """Displays the interactive menu."""
     print(
         "\n=== Menu ===\n"
         "  0 — exit\n"
@@ -110,13 +110,13 @@ def _show_menu() -> None:
 
 
 def _prompt_password(action: str = "decryption") -> str | None:
-    """Запрашивает пароль у пользователя.
+    """Prompts the user for a password.
 
     Args:
-        action: Название операции для промпта.
+        action: Operation name for the prompt.
 
     Returns:
-        Пароль или None при отмене.
+        Password string or None if cancelled.
     """
     try:
         pwd = getpass.getpass(f"  🔑 Enter password for {action} (ENTER = cancel): ")
@@ -129,13 +129,13 @@ def _prompt_password(action: str = "decryption") -> str | None:
 
 
 def user_input(stop_event: threading.Event):
-    """Отслеживает ввод пользователя для завершения программы."""
+    """Handles user input and menu commands."""
     global _pending_device, _pending_password
 
     _show_menu()
 
     while not stop_event.is_set():
-        # Проверяем, не ждёт ли монитор пароль от пользователя
+        # Check if the monitor is waiting for a password from the user
         if _pending_password_event.is_set():
             _pending_password_event.clear()
             with _pending_device_lock:
@@ -186,7 +186,7 @@ def user_input(stop_event: threading.Event):
             pass_method = input("Enter new method (0/1): ").strip()
             
             if pass_method in ("0", "1"):
-                update_setting_pass(int(pass_method))  # Преобразуем в int!
+                update_setting_pass(int(pass_method))  # Convert to int
                 logging.info(f"✓ Encryption method changed to: {pass_method}\n\n")
             else:
                 logging.info("✗ Invalid input. Try again.\n\n")
@@ -350,7 +350,7 @@ def user_input(stop_event: threading.Event):
 
 
 def monitor_usb(stop_event: threading.Event):
-    """Мониторинг USB-устройств."""
+    """Monitors USB device connections and triggers auto-decrypt."""
     global _pending_device
 
     context = pyudev.Context()
@@ -370,7 +370,7 @@ def monitor_usb(stop_event: threading.Event):
                     fingerprint = build_usb_fingerprint(device)
 
                     if action == 'add' and is_valid:
-                        # Проверяем прерванную сессию
+                        # Check for interrupted session
                         old_journal = OperationJournal.load(fingerprint)
                         if old_journal and old_journal.is_interrupted:
                             report_interrupted_session(old_journal)
@@ -427,14 +427,14 @@ def monitor_usb(stop_event: threading.Event):
                             )
 
 def mask_secret(value: str, n: int = 6) -> str:
-    """Маскирует секрет, показывая только первые и последние n символов.
+    """Masks a secret, showing only the first and last n characters.
 
     Args:
-        value: Исходная строка (ключ, пароль).
-        n: Кол-во открытых символов с каждого края.
+        value: Original string (key, password).
+        n: Number of visible characters on each side.
 
     Returns:
-        Строка вида 'abc123...xyz789', либо '***' если строка слишком короткая.
+        String like 'abc123...xyz789', or '***' if too short.
     """
     if len(value) <= n * 2:
         return "***"
@@ -442,14 +442,14 @@ def mask_secret(value: str, n: int = 6) -> str:
 
 def main():
     try:
-        init_db()  # БД должна быть готова до старта потоков
+        init_db()  # DB must be ready before threads start
 
         stop_event = threading.Event()
 
         input_thread = threading.Thread(target=user_input, args=(stop_event,), daemon=True)
         input_thread.start()
 
-        # monitor тоже в отдельном потоке, чтобы не блокировать main
+        # Monitor runs in a separate thread to avoid blocking main
         monitor_thread = threading.Thread(target=monitor_usb, args=(stop_event,), daemon=True)
         monitor_thread.start()
 
@@ -464,14 +464,14 @@ def main():
         logging.info(f"  PASSWORD VIEW         : {password_setting}")
         logging.info(f"  AUTO DECRYPT MODE     : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
 
-        # Проверяем прерванные сессии при старте
+        # Check for interrupted sessions at startup
         if usb_id and OperationJournal.exists(usb_id):
             journal = OperationJournal.load(usb_id)
             if journal and journal.is_interrupted:
                 report_interrupted_session(journal)
                 logging.info("  → Plug in the USB to resume the operation automatically.")
 
-        # просто ждём сигнала завершения
+        # Wait for shutdown signal
         stop_event.wait()
 
     except KeyboardInterrupt:

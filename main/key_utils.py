@@ -1,5 +1,5 @@
 """
-key_utils.py — утилиты для работы с ключом шифрования.
+key_utils.py — encryption key utilities.
 """
 import hashlib
 import hmac
@@ -9,13 +9,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def get_key() -> str:
-    """Читает ключ шифрования из файла key.txt.
+    """Reads the encryption key from key.txt.
 
     Returns:
-        Строка с ключом шифрования.
+        Encryption key string.
 
     Raises:
-        FileNotFoundError: если key.txt не найден.
+        FileNotFoundError: If key.txt is not found.
     """
     key_path = PROJECT_ROOT / "key.txt"
     with open(key_path, "r", encoding="utf-8") as f:
@@ -23,32 +23,32 @@ def get_key() -> str:
 
 
 def key_exists() -> bool:
-    """Проверяет наличие ключа шифрования в корне проекта.
+    """Checks if the encryption key exists in the project root.
 
     Returns:
-        True если key.txt существует, иначе False.
+        True if key.txt exists, False otherwise.
     """
     return (PROJECT_ROOT / "key.txt").exists()
 
 
 def derive_combined_key(key_hex: str, password: str) -> str:
-    """Деривация комбинированного ключа из файлового ключа и пароля пользователя.
+    """Derives a combined key from the file key and user password.
 
-    Использует HMAC-SHA256(key_bytes, password_bytes) для создания
-    криптографически стойкого 256-битного ключа.
+    Uses HMAC-SHA256(key_bytes, password_bytes) to produce
+    a cryptographically strong 256-bit key.
 
-    Безопасность:
-        • Без key.txt расшифровка невозможна даже с паролем.
-        • Без пароля расшифровка невозможна даже с key.txt.
-        • Выход: 64 hex символа (32 байта = 256 бит) — идеально для AES-256.
-        • HMAC гарантирует: разные пароли → полностью разные ключи.
+    Security:
+        • Without key.txt, decryption is impossible even with the password.
+        • Without the password, decryption is impossible even with key.txt.
+        • Output: 64 hex characters (32 bytes = 256 bits) — ideal for AES-256.
+        • HMAC guarantees: different passwords → completely different keys.
 
     Args:
-        key_hex: Мастер-ключ из key.txt в hex-формате.
-        password: Пароль пользователя (строка).
+        key_hex: Master key from key.txt in hex format.
+        password: User password (string).
 
     Returns:
-        64-символьная hex-строка (32 байта) — комбинированный ключ.
+        64-character hex string (32 bytes) — combined key.
     """
     key_bytes = bytes.fromhex(key_hex)
     password_bytes = password.encode("utf-8")

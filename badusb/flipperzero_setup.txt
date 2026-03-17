@@ -1,15 +1,15 @@
-REM этот бэдюсб скрипт открывает консоль (контрол + альт + T) и производит установку и первоначалльную настройку с 0 сам
+REM This BadUSB script opens a terminal (Ctrl+Alt+T) and performs a full installation and initial setup from scratch
 
 DELAY 500
 CTRL ALT T
 DELAY 450
 
-REM выполнение git clone
+REM Clone the repository
 STRING git clone https://github.com/nomoretears115/crypto_usb
 ENTER
 DELAY 20000
 
-REM настройка окружения проекта 
+REM Set up the project environment
 STRING cd crypto_usb
 ENTER
 DELAY 100
@@ -22,22 +22,36 @@ STRING pip install -r requirements.txt
 ENTER
 DELAY 10000
 
-REM сборка c++ криптобиблиотеки
+REM Build the C++ crypto library
 STRING make
 ENTER
 DELAY 5000
 
-REM настройка судо доступа. таймер на ручной ввод судо пароля - 10секунд.
+REM Configure sudo access. Timer for manual sudo password entry — 10 seconds.
 STRING echo "$USER ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount, /usr/bin/sync, /usr/sbin/blkid" | sudo tee /etc/sudoers.d/crypto-usb
 ENTER
 
-REM Скрипт замирает на 10 секунд. 
+REM Script pauses for 10 seconds for manual password input.
 DELAY 10000 
 
 STRING sudo chmod 440 /etc/sudoers.d/crypto-usb
 ENTER
 
-REM Final 
+STRING cd setup_daemon/
+ENTER
+DELAY 300
+
+STRING chmod +x install-service.sh
+ENTER
+DELAY 150
+STRING ./install-service.sh
+ENTER
+
+STRING cd ..
+ENTER
+
+REM Final — start the daemon 
+DELAY 500
 STRING ./run.sh
 ENTER
 

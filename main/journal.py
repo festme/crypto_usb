@@ -1,10 +1,10 @@
 """
-journal.py — журнал операций шифрования/расшифровки.
+journal.py — encryption/decryption operation journal.
 
-Отслеживает текущую операцию, позволяет обнаружить прерванные сессии
-при аварийном отключении USB и возобновить обработку.
+Tracks the current operation, detects interrupted sessions
+after unexpected USB disconnection, and resumes processing.
 
-Формат журнала (~/.crypto-usb/journal/<fingerprint>.json):
+Journal format (~/.crypto-usb/journal/<fingerprint>.json):
     {
         "fingerprint": "058f:6387:A4015115",
         "action": "decrypt",
@@ -15,10 +15,10 @@ journal.py — журнал операций шифрования/расшифр
         "started_at": "2026-03-03T19:30:00"
     }
 
-Безопасность:
-    • Журнал хранится ЛОКАЛЬНО, а не на USB.
-    • Не содержит ключей — только пути и статус.
-    • При успешном завершении журнал удаляется.
+Security:
+    • The journal is stored LOCALLY, not on the USB drive.
+    • Contains no keys — only file paths and status.
+    • Deleted on successful completion.
 """
 
 import json
@@ -30,21 +30,21 @@ from pathlib import Path
 from typing import Optional
 
 
-# Директория журналов — в домашней папке пользователя
+# Journal directory — in the user's home folder
 JOURNAL_DIR = Path.home() / ".crypto-usb" / "journal"
 
 
 @dataclass
 class OperationJournal:
-    """Журнал текущей крипто-операции."""
+    """Current crypto operation journal."""
 
     fingerprint: str            # VID:PID:SERIAL
     action: str                 # "encrypt" / "decrypt"
-    mount_point: str            # Точка монтирования
-    total: int = 0              # Общее количество файлов
-    completed: list[str] = field(default_factory=list)  # Обработанные файлы
-    in_progress: Optional[str] = None    # Текущий файл (в процессе)
-    started_at: str = ""        # ISO время начала
+    mount_point: str            # Mount point
+    total: int = 0              # Total number of files
+    completed: list[str] = field(default_factory=list)  # Processed files
+    in_progress: Optional[str] = None    # File currently being processed
+    started_at: str = ""        # ISO timestamp of operation start
 
     def __post_init__(self) -> None:
         if not self.started_at:
@@ -52,23 +52,23 @@ class OperationJournal:
 
     @property
     def journal_path(self) -> Path:
-        """Путь к файлу журнала для данного устройства."""
-        # Заменяем ':' на '_' для имени файла
+        """Path to the journal file for this device."""
+        # Replace ':' with '_' for the filename
         safe_name = self.fingerprint.replace(":", "_")
         return JOURNAL_DIR / f"{safe_name}.json"
 
     @property
     def completed_count(self) -> int:
-        """Количество успешно обработанных файлов."""
+        """Number of successfully processed files."""
         return len(self.completed)
 
     @property
     def is_interrupted(self) -> bool:
-        """Проверяет, была ли операция прервана."""
+        """Checks whether the operation was interrupted."""
         return self.completed_count < self.total
 
     def save(self) -> None:
-        """Сохраняет журнал на диск (атомарная запись)."""
+        """Saves the journal to disk (atomic write)."""
         JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
         tmp_path = self.journal_path.with_suffix(".tmp")
         try:
@@ -81,41 +81,41 @@ class OperationJournal:
             logging.warning(f"  → Failed to save journal: {e}")
 
     def mark_file_started(self, file_path: str) -> None:
-        """Отмечает начало обработки файла."""
+        """Marks a file as being processed."""
         self.in_progress = file_path
         self.save()
 
     def mark_file_done(self, file_path: str) -> None:
-        """Отмечает успешное завершение обработки файла."""
+        """Marks a file as successfully processed."""
         self.completed.append(file_path)
         self.in_progress = None
-        # Сохраняем не чаще раз в 5 файлов для скорости
-        # (последнее состояние всегда сохраняется при finish/abort)
+        # Save no more than every 5 files for performance
+        # (final state is always saved on finish/abort)
         if len(self.completed) % 5 == 0:
             self.save()
 
     def finish(self) -> None:
-        """Операция завершена успешно — удаляем журнал."""
+        """Operation completed successfully — remove the journal."""
         try:
             self.journal_path.unlink(missing_ok=True)
         except OSError:
             pass
 
     def abort(self, reason: str = "") -> None:
-        """Операция прервана — сохраняем текущее состояние."""
+        """Operation interrupted — save current state."""
         if reason:
             logging.warning(f"  → Operation interrupted: {reason}")
         self.save()
 
     @staticmethod
     def load(fingerprint: str) -> Optional["OperationJournal"]:
-        """Загружает незавершённый журнал для устройства.
+        """Loads an unfinished journal for the given device.
 
         Args:
-            fingerprint: VID:PID:SERIAL устройства.
+            fingerprint: VID:PID:SERIAL of the device.
 
         Returns:
-            OperationJournal если есть незавершённая сессия, иначе None.
+            OperationJournal if an interrupted session exists, else None.
         """
         safe_name = fingerprint.replace(":", "_")
         path = JOURNAL_DIR / f"{safe_name}.json"
@@ -140,23 +140,23 @@ class OperationJournal:
 
     @staticmethod
     def exists(fingerprint: str) -> bool:
-        """Проверяет наличие незавершённой сессии."""
+        """Checks if an interrupted session exists for this device."""
         safe_name = fingerprint.replace(":", "_")
         return (JOURNAL_DIR / f"{safe_name}.json").exists()
 
 
 def cleanup_cusb_tmp(mount_point: str) -> int:
-    """Удаляет временные файлы .cusb_tmp с USB-накопителя.
+    """Removes temporary .cusb_tmp files from the USB drive.
 
-    Эти файлы остаются при аварийном отключении во время
-    шифрования/расшифровки. Оригинальные файлы при этом
-    всегда остаются целыми (атомарная замена через rename).
+    These files remain after an unexpected disconnect during
+    encryption/decryption. Original files are always intact
+    (atomic replacement via rename).
 
     Args:
-        mount_point: Точка монтирования USB.
+        mount_point: USB mount point.
 
     Returns:
-        Количество удалённых .cusb_tmp файлов.
+        Number of deleted .cusb_tmp files.
     """
     cleaned = 0
     mp = Path(mount_point)
@@ -175,10 +175,10 @@ def cleanup_cusb_tmp(mount_point: str) -> int:
 
 
 def report_interrupted_session(journal: OperationJournal) -> None:
-    """Выводит отчёт о прерванной сессии.
+    """Prints a report about an interrupted session.
 
     Args:
-        journal: Загруженный журнал прерванной операции.
+        journal: Loaded journal of the interrupted operation.
     """
     action_name = "Encryption" if journal.action == "encrypt" else "Decryption"
     logging.warning(f"  ⚠ Interrupted operation detected:")
