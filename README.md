@@ -278,7 +278,8 @@ The fingerprint is stored in SQLite and verified on every connection.
 - [ ] CLI interface (`cli.py`)
 - [x] systemd service autostart
 - [ ] Test coverage (`pytest`)
-
+- [ ] Back up a user's key to Telegram via a bot
+- [ ] Work on securing the security key
 ---
 
 ## License
