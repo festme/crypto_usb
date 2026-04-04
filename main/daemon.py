@@ -105,6 +105,7 @@ def _show_menu() -> None:
         "  7 — decrypt USB drive\n"
         "  8 — auto-decrypt mode\n"
         "  9 — check interrupted sessions\n"
+        "  10 — backup encryption key\n"
         "  ? — show this menu\n"
     )
 
@@ -347,7 +348,12 @@ def user_input(stop_event: threading.Event):
                     logging.info("  ✓ Journal deleted. Next operation will start from scratch.")
             else:
                 logging.info("  → No interrupted sessions found.")
-
+        elif user_command == "10":
+            # Backup encryption key
+            from backup_send_bot.backup import main as backup_main
+            backup_main()
+        else:
+            logging.info("✗ Unknown command. Enter '?' to show the menu.\n\n")
 
 def monitor_usb(stop_event: threading.Event):
     """Monitors USB device connections and triggers auto-decrypt."""

@@ -190,6 +190,10 @@ crypto-usb/
 │   └── flipperzero_setup.txt  # Flipper Zero BadUSB installer script
 ├── db_config/
 │   └── db_cfg.py          # SQLite CRUD (USB ID, method, mode, password)
+├── backup_send_bot/
+│   ├── backup.py          # Создание ZIP-архива с ключом и отправка в Telegram
+│   ├── bot.py             # HTTP-запрос к Telegram Bot API (sendDocument)
+│   └── README.md          # Документация модуля
 ├── setup_daemon/
 │   └── install_service.sh # systemd service installer
 ├── Makefile               # Build libcrypto_usb.so
@@ -278,7 +282,7 @@ The fingerprint is stored in SQLite and verified on every connection.
 - [ ] CLI interface (`cli.py`)
 - [x] systemd service autostart
 - [ ] Test coverage (`pytest`)
-- [ ] Back up a user's key to Telegram via a bot
+- [x] Back up a user's key to Telegram via a bot → [`backup_send_bot/`](backup_send_bot/README.md)
 - [ ] Work on securing the security key
 ---
 
