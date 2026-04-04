@@ -23,6 +23,7 @@ ENV/
 .vscode/
 *.swp
 # Secrets
+key.txt
 *.key
 *.pem
 *.crt
