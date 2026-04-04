@@ -352,8 +352,6 @@ def user_input(stop_event: threading.Event):
             # Backup encryption key
             from backup_send_bot.backup import main as backup_main
             backup_main()
-        else:
-            logging.info("✗ Unknown command. Enter '?' to show the menu.\n\n")
 
 def monitor_usb(stop_event: threading.Event):
     """Monitors USB device connections and triggers auto-decrypt."""
