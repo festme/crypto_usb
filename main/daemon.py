@@ -158,6 +158,21 @@ def _get_effective_key(password: str | None = None) -> str:
     return file_key
 
 
+def _is_paranoic_locked(action: str = "изменение настроек") -> bool:
+    """Проверяет, заблокировано ли действие параноидальным режимом.
+
+    Args:
+        action: Название действия для вывода в лог.
+
+    Returns:
+        True если режим включён.
+    """
+    if get_paranoic_mode() == 1:
+        logging.warning(f"  🔒 PARANOIC MODE: {action} заблокировано.")
+        return True
+    return False
+
+
 def _show_menu() -> None:
     """Displays the interactive menu."""
     """
@@ -263,32 +278,46 @@ def user_input(stop_event: threading.Event):
             logging.info("→ Shutting down...")
 
         elif user_command == "1":
-            logging.info("your settings:")
             usb_id = get_setting_usb()
             password = get_setting_pass()
             password_setting = get_password_setting()
             auto_mode = get_auto_decrypt_mode()
             paranoic_setting = get_paranoic_mode()
-            logging.info(f"  VALID USB_ID          : {_show_usb_id(usb_id)}")
-            logging.info(f"  CRYPTO METHOD         : {password} ({'AES-256-GCM' if password == 0 else 'ChaCha20-Poly1305'})")
-            logging.info(f"  PASSWORD VIEW         : {password_setting}")
-            logging.info(f"  AUTO DECRYPT MODE     : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
-            logging.info(f"  PARANOIC MODE         : {paranoic_setting}")
+            console.print("\n  [dim]Current settings:[/dim]\n")
+            if paranoic_setting == 1:
+                console.print("  [bold red]☠ PARANOIC MODE is ON[/bold red] — sensitive settings are hidden")
+                console.print(f"  [dim]VALID USB_ID      [/dim] : {mask_usb_id(usb_id) if usb_id else '[red]NOT SET[/red]'}")
+                console.print("  [dim]CRYPTO METHOD     [/dim] : [bold red]HIDDEN[/bold red]")
+                console.print("  [dim]PASSWORD VIEW     [/dim] : [bold red]HIDDEN[/bold red]")
+                console.print("  [dim]AUTO DECRYPT MODE [/dim] : [bold red]HIDDEN[/bold red]")
+
+            else:
+                console.print(f"  [dim]VALID USB_ID      [/dim] : {_show_usb_id(usb_id)}")
+                console.print(f"  [dim]CRYPTO METHOD     [/dim] : {password} ({'AES-256-GCM' if password == 0 else 'ChaCha20-Poly1305'})")
+                console.print(f"  [dim]PASSWORD VIEW     [/dim] : {password_setting}")
+                console.print(f"  [dim]AUTO DECRYPT MODE [/dim] : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
+                console.print(f"  [dim]PARANOIC MODE     [/dim] : OFF")
+
             # U2F статус
             if _U2F_AVAILABLE:
                 if vault_exists():
-                    u2f_info = vault_info()
-                    pin_str = '✅ Да' if u2f_info and u2f_info.get('pin_required') else '❌ Нет'
-                    cred_str = u2f_info.get('credential_id_short', '?') if u2f_info else '?'
-                    logging.info(f"  U2F FLIPPER           : ✅ vault зарегистрирован")
-                    logging.info(f"  U2F CREDENTIAL        : {cred_str}")
-                    logging.info(f"  U2F PIN               : {pin_str}")
+                    if paranoic_setting == 1:
+                        console.print("  [dim]U2F FLIPPER[/dim]           : [bold red]HIDDEN[/bold red]")
+                    else:
+                        u2f_info = vault_info()
+                        pin_str = '✅ Да' if u2f_info and u2f_info.get('pin_required') else '❌ Нет'
+                        cred_str = u2f_info.get('credential_id_short', '?') if u2f_info else '?'
+                        console.print(f"  [dim]U2F FLIPPER[/dim]           : ✅ vault зарегистрирован")
+                        console.print(f"  [dim]U2F CREDENTIAL[/dim]        : {cred_str}")
+                        console.print(f"  [dim]U2F PIN[/dim]               : {pin_str}")
                 else:
-                    logging.info(f"  U2F FLIPPER           : ❌ не зарегистрирован (пункт 11)")
+                    console.print(f"  [dim]U2F FLIPPER[/dim]           : ❌ не зарегистрирован (пункт 11)")
             else:
-                logging.info(f"  U2F FLIPPER           : ⚠ модуль недоступен")
+                console.print(f"  [dim]U2F FLIPPER[/dim]           : ⚠ модуль недоступен")
 
         elif user_command == "2":
+            if _is_paranoic_locked("смена метода шифрования"):
+                continue
             # Show current method
             current_pass = get_setting_pass()
             if current_pass == 1:
@@ -305,6 +334,8 @@ def user_input(stop_event: threading.Event):
             else:
                 logging.info("✗ Invalid input. Try again.\n\n")
         elif user_command == "3":
+            if _is_paranoic_locked("генерация нового ключа"):
+                continue
             new_key = key_gen_hex()
             result = key_exists()
             key_readed = get_key()
@@ -361,8 +392,9 @@ def user_input(stop_event: threading.Event):
             else:
                 update_setting_usb(None)
                 logging.info("✓ USB_ID has been reset")
-# ...existing code...
         elif user_command == "5":
+            if _is_paranoic_locked("изменение видимости пароля"):
+                continue
             password_setting = get_password_setting()
             if password_setting == 1:
                 logging.info(f"→ Password visibility: VISIBLE (1)")
@@ -443,6 +475,8 @@ def user_input(stop_event: threading.Event):
             decrypt_usb(device, key)
 
         elif user_command == "8":
+            if _is_paranoic_locked("смена режима авто-расшифровки"):
+                continue
             # Auto-decrypt mode
             current = get_auto_decrypt_mode()
             logging.info(f"→ Current mode: {current} ({AUTO_DECRYPT_NAMES.get(current, '?')})")
@@ -508,6 +542,8 @@ def user_input(stop_event: threading.Event):
             backup_main()
 
         elif user_command == "11":
+            if _is_paranoic_locked("регистрация U2F"):
+                continue
             # U2F enroll — регистрация Flipper Zero
             if not _U2F_AVAILABLE:
                 logging.error("  ❌ U2F модуль недоступен (pip install fido2 cryptography).")
@@ -551,6 +587,8 @@ def user_input(stop_event: threading.Event):
                 logging.info(f"  Создано:      {info['created_at']}")
 
         elif user_command == "13":
+            if _is_paranoic_locked("удаление U2F хранилища"):
+                continue
             # U2F delete — удаление хранилища
             if not _U2F_AVAILABLE:
                 logging.error("  ❌ U2F модуль недоступен.")

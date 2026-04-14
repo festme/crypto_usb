@@ -50,7 +50,17 @@ def get_paranoic_mode() -> int:
     return result[0] if result else 0
 def update_paranoic_mode(mode: int) -> None:
     """Updates the paranoic security mode setting."""
+    if mode:
+        return False
     cur.execute("UPDATE settings SET PARANOIC_MODE = ?", (mode,))
+    
+    # SET MAX SECURE SETTINGS
+    mode = 1;
+    auto_decrypt_mode = 2; # disable auto-decrypt
+    password_setting = 0; # show password (for user to know it will be wiped
+    update_auto_decrypt_mode(auto_decrypt_mode)
+    update_password_setting(password_setting)
+    
     db.commit()
 def mask_usb_id(usb_id: str) -> str:
     """Returns a masked version of the USB_ID for display."""
@@ -88,7 +98,10 @@ def get_password_setting() -> Optional[int]:
     """Returns the password visibility setting."""
     cur.execute("SELECT PASSWORD_SETTING FROM settings LIMIT 1")
     result = cur.fetchone()
-    return result[0] if result else None
+    if get_paranoic_mode() == 1:
+        return result[0] if result else None
+    else:
+        return 0  # If paranoic mode is off, always return 0 (hidden)
 # update operations
 def update_setting_usb(usb_id: Optional[str]) -> None:
     """Updates the USB_ID in settings."""
@@ -104,6 +117,8 @@ def update_setting_pass(password: int) -> None:
 def update_password_setting(password_setting: int) -> None:
     """Updates the password visibility setting."""
     cur.execute("UPDATE settings SET PASSWORD_SETTING = ?", (password_setting,))
+    if get_paranoic_mode() == 1:
+        return False 
     db.commit()
 
 
@@ -125,6 +140,8 @@ def update_auto_decrypt_mode(mode: int) -> None:
         mode: 0 = auto (key.txt), 1 = password, 2 = disabled.
     """
     cur.execute("UPDATE settings SET AUTO_DECRYPT_MODE = ?", (mode,))
+    if get_paranoic_mode() == 1:
+        return False
     db.commit()
 
 # cleanup
