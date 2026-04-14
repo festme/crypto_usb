@@ -3,3 +3,7 @@ pyudev
 cryptography
 bleak
 dotenv
+fido2
+rich
+pyfiglet
+dbus-python
