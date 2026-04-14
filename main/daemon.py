@@ -3,11 +3,15 @@ daemon.py — background daemon for automatic USB drive encryption/decryption on
 """
 import logging
 import threading
+import time
 import sys
 import getpass
-from pathlib import Path
-
 import pyudev
+import pyfiglet
+from pathlib import Path
+from rich import print  # For better console output formatting
+from rich.console import Console 
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -15,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from db_config.db_cfg import get_password_setting, update_password_setting
 from udev_info import (
+    get_connected_usb_devices,
     encrypted_valid_usb,
     status_valid_usb,
     validate_usb_device,
@@ -29,6 +34,23 @@ from journal import (
     report_interrupted_session,
 )
 
+# --- U2F авторизация через Flipper Zero ---
+try:
+    from u2f_auth_flipper.u2f_auth import (
+        u2f_enroll,
+        u2f_authenticate,
+        vault_exists,
+        vault_info,
+        delete_vault,
+        DeviceNotFoundError as U2FDeviceNotFound,
+        AuthenticationError as U2FAuthError,
+        U2FError,
+    )
+    _U2F_AVAILABLE = True
+except ImportError:
+    _U2F_AVAILABLE = False
+    logging.warning("  ⚠ U2F модуль недоступен (pip install fido2 cryptography)")
+
 
 try:
     from db_config.db_cfg import (
@@ -40,6 +62,9 @@ try:
         update_setting_pass,
         get_auto_decrypt_mode,
         update_auto_decrypt_mode,
+        get_paranoic_mode,
+        update_paranoic_mode,
+        mask_usb_id,
     )
     from key_gen import key_gen_hex
 except Exception as e:
@@ -63,16 +88,58 @@ AUTO_DECRYPT_NAMES: dict[int, str] = {
     0: "AUTO",
     1: "PASSWORD | KEY.txt + PASSWORD",
     2: "OFF",
+    3: "FLIPPER U2F | аутентификация через Flipper Zero",
 }
 
+# rich console for better formatting
+console = Console()
 # --- Global state for inter-thread communication ---
 # When mode = 1 (password) and USB is plugged in, the monitor sets an event,
 # and the input thread prompts the user for a password.
 _pending_password_event = threading.Event()
 _pending_device_lock = threading.Lock()
 _pending_device: pyudev.Device | None = None
-_pending_password: str = ""
+_pending_password: str = "" 
 _pending_password_ready = threading.Event()
+
+# RICH BEAUTIFUL art
+def print_welcome():
+    console.print(
+        "[bold cyan]Crypto-USB Daemon[/bold cyan]\n"
+        "Automatic encryption/decryption of USB drives on connect\n"
+        "Secure, flexible, with optional Flipper Zero U2F authentication\n"
+        "Created by [bold green]Fest[/bold green]\n"
+        "GitHub: [underline blue]https://github.com/nomoretears115/crypto-usb[/underline blue]\n"
+    )
+def print_logo():
+    logo = pyfiglet.figlet_format("CRYPTO-USB", font="slant")
+    console.print(f"[bold red]{logo}[/bold red]")
+def _get_key_via_u2f(pin: str | None = None) -> str | None:
+    """Получает мастер-ключ через U2F авторизацию Flipper Zero.
+
+    Args:
+        pin: PIN (если установлен при enroll).
+
+    Returns:
+        Hex-строка мастер-ключа или None при ошибке.
+    """
+    if not _U2F_AVAILABLE:
+        logging.error("  ❌ U2F модуль недоступен.")
+        return None
+    if not vault_exists():
+        logging.error("  ❌ U2F хранилище не найдено. Сначала: пункт 11 (enroll).")
+        return None
+    try:
+        return u2f_authenticate(pin=pin)
+    except U2FDeviceNotFound as e:
+        logging.error(f"  ❌ {e}")
+    except U2FAuthError as e:
+        logging.error(f"  ❌ {e}")
+    except U2FError as e:
+        logging.error(f"  ❌ {e}")
+    except Exception as e:
+        logging.error(f"  ❌ Ошибка U2F: {e}")
+    return None
 
 
 def _get_effective_key(password: str | None = None) -> str:
@@ -93,20 +160,37 @@ def _get_effective_key(password: str | None = None) -> str:
 
 def _show_menu() -> None:
     """Displays the interactive menu."""
-    print(
-        "\n=== Menu ===\n"
-        "  0 — exit\n"
-        "  1 — show current settings\n"
-        "  2 — change encryption method\n"
-        "  3 — generate encryption key\n"
-        "  4 — change USB_ID\n"
-        "  5 — toggle password visibility\n"
-        "  6 — encrypt USB drive\n"
-        "  7 — decrypt USB drive\n"
-        "  8 — auto-decrypt mode\n"
-        "  9 — check interrupted sessions\n"
-        "  10 — backup encryption key\n"
-        "  ? — show this menu\n"
+    """
+    "banner": "bold #d70000",      # Твой красный (hex можно подогнать)
+    "num": "bold #ff5f5f",         # Номера пунктов (чуть светлее баннера)
+    "text": "#9e9e9e",             # Основной текст (серый, чтобы не отвлекал)
+    "danger": "bold white on #d70000", # PARANOIC MODE (выделяем фоном)
+    "status": "bold #8a8a8a",      # Статус бар снизу
+    "accent": "bold #ffffff"       # Белый для важных слов
+    """
+    print_logo()
+    console.print(
+        "  [blink red]Welcome to Crypto-USB Daemon![/blink red]\n"
+        "  [dim]──────────────────────────[/dim]\n"
+        "  [#ff5f5]1[/#ff5f5] ─  [#9e9e9e]show current settings[/#9e9e9e]\n"
+        "  [#ff5f5]2[/#ff5f5] ─  [#9e9e9e]change encryption method[/#9e9e9e]\n"
+        "  [#ff5f5]3[/#ff5f5] ─  [#9e9e9e]generate encryption key[/#9e9e9e]\n"
+        "  [#ff5f5]4[/#ff5f5] ─  [#9e9e9e]change USB_ID[/#9e9e9e]\n"
+        "  [#ff5f5]5[/#ff5f5] ─  [#9e9e9e]toggle password visibility[/#9e9e9e]\n"
+        "  [#ff5f5]6[/#ff5f5] ─  [#9e9e9e]encrypt USB drive[/#9e9e9e]\n"
+        "  [#ff5f5]7[/#ff5f5] ─  [#9e9e9e]decrypt USB drive[/#9e9e9e]\n"
+        "  [#ff5f5]8[/#ff5f5] ─  [#9e9e9e]⚡ auto-decrypt mode ⚡[/#9e9e9e]\n"
+        "  [#ff5f5]9[/#ff5f5] ─  [#9e9e9e]check interrupted sessions[/#9e9e9e]\n"
+        "  [#ff5f5]10[/#ff5f5] ─ [#9e9e9e]backup encryption key[/#9e9e9e]\n"
+        "  [dim]──[/dim] [bold #ff8700]Flipper U2F[/bold #ff8700] [dim]─────────────[/dim]\n"
+        "  [#ff5f5]11[/#ff5f5] ─  [#9e9e9e]U2F enroll / setup[/#9e9e9e]\n"
+        "  [#ff5f5]12[/#ff5f5] ─  [#9e9e9e]U2F info[/#9e9e9e]\n"
+        "  [#ff5f5]13[/#ff5f5] ─  [#9e9e9e]U2F delete / unlink[/#9e9e9e]\n"
+         " [dim]──[/dim] [bold #d70000]Security[/bold #d70000] [dim]─────────────[/dim]\n"
+        "  [red]14[/red] ─ [bold underline red]☠️  PARANOIC SECURITY MODE[/bold underline red]\n"
+        "  [dim]──────────────────────────[/dim]\n"
+        "  [dim]0[/dim] ─ exit\n"        
+        "  [dim]?  ─ show this menu[/dim]\n"
     )
 
 
@@ -129,6 +213,20 @@ def _prompt_password(action: str = "decryption") -> str | None:
         return None
 
 
+def _show_usb_id(usb_id: str | None) -> str:
+    """Returns USB_ID for display: masked if paranoic mode is on.
+
+    Args:
+        usb_id: Raw USB_ID string or None.
+
+    Returns:
+        Masked or plain USB_ID, or 'NOT SET' if empty.
+    """
+    if not usb_id:
+        return "NOT SET"
+    return mask_usb_id(usb_id) if get_paranoic_mode() else usb_id
+
+
 def user_input(stop_event: threading.Event):
     """Handles user input and menu commands."""
     global _pending_device, _pending_password
@@ -143,7 +241,7 @@ def user_input(stop_event: threading.Event):
                 dev = _pending_device
             if dev:
                 fp = build_usb_fingerprint(dev)
-                logging.info(f"  🔐 USB {fp} requires a password to decrypt.")
+                logging.info(f"  🔐 USB {_show_usb_id(fp)} requires a password to decrypt.")
                 pwd = _prompt_password()
                 if pwd:
                     _pending_password = pwd
@@ -153,11 +251,11 @@ def user_input(stop_event: threading.Event):
                     _pending_password_ready.set()
             continue
 
-        state_valid_usb_pluuged = status_valid_usb()
-        if state_valid_usb_pluuged:
-            user_command = input("[✓ STATUS: valid_USB detected] > ").strip()
-        else:
-            user_command = input("[✗ STATUS: valid_USB not detected] > ").strip()
+        state_valid_usb_plugged = status_valid_usb()
+        if state_valid_usb_plugged:
+            user_command = console.input("[bold green]✓ STATUS: valid_USB detected[/bold green] > ").strip()
+        else:   
+            user_command = console.input("[bold red]✗ STATUS: no valid_USB[/bold red] > ").strip()
         if user_command == "?":
             _show_menu()
         elif user_command == "0":
@@ -170,10 +268,25 @@ def user_input(stop_event: threading.Event):
             password = get_setting_pass()
             password_setting = get_password_setting()
             auto_mode = get_auto_decrypt_mode()
-            logging.info(f"  VALID USB_ID          : {usb_id}")
+            paranoic_setting = get_paranoic_mode()
+            logging.info(f"  VALID USB_ID          : {_show_usb_id(usb_id)}")
             logging.info(f"  CRYPTO METHOD         : {password} ({'AES-256-GCM' if password == 0 else 'ChaCha20-Poly1305'})")
             logging.info(f"  PASSWORD VIEW         : {password_setting}")
             logging.info(f"  AUTO DECRYPT MODE     : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
+            logging.info(f"  PARANOIC MODE         : {paranoic_setting}")
+            # U2F статус
+            if _U2F_AVAILABLE:
+                if vault_exists():
+                    u2f_info = vault_info()
+                    pin_str = '✅ Да' if u2f_info and u2f_info.get('pin_required') else '❌ Нет'
+                    cred_str = u2f_info.get('credential_id_short', '?') if u2f_info else '?'
+                    logging.info(f"  U2F FLIPPER           : ✅ vault зарегистрирован")
+                    logging.info(f"  U2F CREDENTIAL        : {cred_str}")
+                    logging.info(f"  U2F PIN               : {pin_str}")
+                else:
+                    logging.info(f"  U2F FLIPPER           : ❌ не зарегистрирован (пункт 11)")
+            else:
+                logging.info(f"  U2F FLIPPER           : ⚠ модуль недоступен")
 
         elif user_command == "2":
             # Show current method
@@ -218,9 +331,8 @@ def user_input(stop_event: threading.Event):
                     key_file.write(new_key)
                 logging.info("✓ New key generated and saved to key.txt\n\n")
         elif user_command == "4":
-            from udev_info import get_connected_usb_devices
             current_id = get_setting_usb()
-            logging.info(f"→ Current USB_ID: {current_id or 'NOT SET'}")
+            logging.info(f"→ Current USB_ID: {_show_usb_id(current_id)}")
 
             # Show connected USB devices
             connected = get_connected_usb_devices()
@@ -228,10 +340,10 @@ def user_input(stop_event: threading.Event):
                 logging.info("→ Connected USB devices:")
                 for i, (fp, desc) in enumerate(connected, start=1):
                     logging.info(f"  {i}. {desc}")
-                    logging.info(f"     fingerprint: {fp}")
+                    logging.info(f"     fingerprint: {_show_usb_id(fp)}")
                 choice = input(
                     "Enter device number to register,\n"
-                    "a custom USB_ID, or ENTER to reset: "
+                    "a custom USB_ID, or enter 'n' to cancel, ENTER to reset: "
                 ).strip()
                 if choice.isdigit() and 1 <= int(choice) <= len(connected):
                     new_usb_id = connected[int(choice) - 1][0]
@@ -241,12 +353,15 @@ def user_input(stop_event: threading.Event):
                 logging.info("→ No USB devices connected. Plug in a drive and try again.")
                 new_usb_id = input("Or enter USB_ID manually (ENTER to reset): ").strip()
 
-            if new_usb_id:
+            if new_usb_id.lower() == "n":
+                logging.info("✗ USB_ID change cancelled.\n\n")
+            elif new_usb_id:
                 update_setting_usb(new_usb_id)
-                logging.info(f"✓ USB_ID changed to: {new_usb_id}")
+                logging.info(f"✓ USB_ID changed to: {_show_usb_id(new_usb_id)}")
             else:
                 update_setting_usb(None)
                 logging.info("✓ USB_ID has been reset")
+# ...existing code...
         elif user_command == "5":
             password_setting = get_password_setting()
             if password_setting == 1:
@@ -275,9 +390,20 @@ def user_input(stop_event: threading.Event):
             if not device:
                 logging.info("✗ USB device not found. Plug in the drive and try again.\n\n")
                 continue
-            # Encrypt: ask for password if mode = 1
+            # Получение ключа в зависимости от режима
             auto_mode = get_auto_decrypt_mode()
-            if auto_mode == 1:
+            if auto_mode == 3:
+                # Mode 3: U2F Flipper
+                info = vault_info() if _U2F_AVAILABLE else None
+                pin = None
+                if info and info.get("pin_required"):
+                    pin = getpass.getpass("  🔑 Введи U2F PIN: ")
+                    if not pin:
+                        continue
+                key = _get_key_via_u2f(pin)
+                if not key:
+                    continue
+            elif auto_mode == 1:
                 pwd = _prompt_password("encryption")
                 if not pwd:
                     continue
@@ -294,9 +420,20 @@ def user_input(stop_event: threading.Event):
             if not device:
                 logging.info("✗ USB device not found. Plug in the drive and try again.\n\n")
                 continue
-            # Decrypt: ask for password if mode = 1
+            # Получение ключа в зависимости от режима
             auto_mode = get_auto_decrypt_mode()
-            if auto_mode == 1:
+            if auto_mode == 3:
+                # Mode 3: U2F Flipper
+                info = vault_info() if _U2F_AVAILABLE else None
+                pin = None
+                if info and info.get("pin_required"):
+                    pin = getpass.getpass("  🔑 Введи U2F PIN: ")
+                    if not pin:
+                        continue
+                key = _get_key_via_u2f(pin)
+                if not key:
+                    continue
+            elif auto_mode == 1:
                 pwd = _prompt_password()
                 if not pwd:
                     continue
@@ -314,15 +451,32 @@ def user_input(stop_event: threading.Event):
                 "    0 — AUTO: decrypt on USB plug-in automatically (key.txt)\n"
                 "    1 — PASSWORD: prompt for password on USB plug-in (key.txt + password)\n"
                 "    2 — OFF: manual decryption only (menu option 7)\n"
+                "    3 — FLIPPER U2F: decrypt via Flipper Zero authentication\n"
             )
-            choice = input("Choose mode (0/1/2): ").strip()
-            if choice in ("0", "1", "2"):
+            choice = input("Choose mode (0/1/2/3): ").strip()
+            if choice in ("0", "1", "2", "3"):
                 new_mode = int(choice)
                 if new_mode == 1:
                     logging.info(
                         "  ⚠ WARNING: files encrypted in PASSWORD mode\n"
                         "     can ONLY be decrypted with the same password + key.txt.\n"
                         "     If you forget the password — data is UNRECOVERABLE!"
+                    )
+                    confirm = input("  Confirm? (y/n): ").strip().lower()
+                    if confirm != "y":
+                        logging.info("  → Cancelled.")
+                        continue
+                elif new_mode == 3:
+                    if not _U2F_AVAILABLE:
+                        logging.error("  ❌ U2F модуль не установлен (pip install fido2 cryptography).")
+                        continue
+                    if not vault_exists():
+                        logging.error("  ❌ U2F хранилище не найдено. Сначала: пункт 11 (enroll).")
+                        continue
+                    logging.info(
+                        "  🔐 Режим FLIPPER U2F:\n"
+                        "     При подключении USB → Flipper Zero запросит подтверждение.\n"
+                        "     Без Flipper расшифровка невозможна."
                     )
                     confirm = input("  Confirm? (y/n): ").strip().lower()
                     if confirm != "y":
@@ -352,6 +506,87 @@ def user_input(stop_event: threading.Event):
             # Backup encryption key
             from backup_send_bot.backup import main as backup_main
             backup_main()
+
+        elif user_command == "11":
+            # U2F enroll — регистрация Flipper Zero
+            if not _U2F_AVAILABLE:
+                logging.error("  ❌ U2F модуль недоступен (pip install fido2 cryptography).")
+                continue
+            if vault_exists():
+                answer = input("  ⚠️  U2F хранилище уже существует. Перезаписать? [y/N]: ").strip()
+                if answer.lower() != "y":
+                    logging.info("  → Отменено.")
+                    continue
+            pin = getpass.getpass("  🔑 Введи PIN для U2F (ENTER = без PIN): ")
+            pin = pin if pin else None
+            if pin:
+                pin2 = getpass.getpass("  🔑 Подтверди PIN: ")
+                if pin != pin2:
+                    logging.error("  ❌ PIN не совпадают!")
+                    continue
+            try:
+                result = u2f_enroll(pin=pin)
+                logging.info(f"  ✅ Flipper зарегистрирован!")
+                logging.info(f"     Credential: {result['credential_id_short']}")
+                logging.info(f"     PIN: {'Да' if result['pin_required'] else 'Нет'}")
+                logging.info(f"     Создано: {result['created_at']}")
+                logging.info("  💡 Теперь выбери режим 3 в пункте 8 (auto-decrypt mode).")
+            except Exception as e:
+                logging.error(f"  ❌ Ошибка enroll: {e}")
+
+        elif user_command == "12":
+            # U2F info — статус хранилища
+            if not _U2F_AVAILABLE:
+                logging.error("  ❌ U2F модуль недоступен.")
+                continue
+            info = vault_info()
+            if not info:
+                logging.info("  U2F хранилище не найдено. Используй пункт 11 (enroll).")
+            else:
+                logging.info("  ── U2F хранилище ──")
+                logging.info(f"  Версия:       {info['version']}")
+                logging.info(f"  RP ID:        {info['rp_id']}")
+                logging.info(f"  PIN:          {'✅ Да' if info['pin_required'] else '❌ Нет'}")
+                logging.info(f"  Credential:   {info['credential_id_short']}")
+                logging.info(f"  Создано:      {info['created_at']}")
+
+        elif user_command == "13":
+            # U2F delete — удаление хранилища
+            if not _U2F_AVAILABLE:
+                logging.error("  ❌ U2F модуль недоступен.")
+                continue
+            if not vault_exists():
+                logging.info("  U2F хранилище не найдено.")
+                continue
+            logging.warning("  ⚠️  ВНИМАНИЕ: после удаления расшифровка через Flipper станет невозможна!")
+            logging.warning("  Убедись, что key.txt на месте или есть бэкап.")
+            answer = input("  Удалить U2F хранилище? [y/N]: ").strip()
+            if answer.lower() != "y":
+                logging.info("  → Отменено.")
+                continue
+            if delete_vault():
+                logging.info("  ✅ U2F хранилище безопасно удалено.")
+                # Если текущий режим = 3, сбрасываем на 0
+                if get_auto_decrypt_mode() == 3:
+                    update_auto_decrypt_mode(0)
+                    logging.info("  → Режим авто-расшифровки сброшен на 0 (AUTO).")
+            else:
+                logging.error("  ❌ Не удалось удалить хранилище.")
+        elif user_command == "14":
+            logging.info("  🛡 PARANOIC SECURITY MODE:")
+            logging.info("    - Auto-decrypt disabled (mode 2)")
+            logging.info("    - Password visibility forced to HIDDEN (0)")
+            logging.info("    - USB_ID reset (no valid USB)")
+            confirm = input("  Enable PARANOIC SECURITY MODE? (y/n): ").strip().lower()
+            if confirm == "y" or confirm == "":
+                update_auto_decrypt_mode(2)
+                update_password_setting(0)
+                update_setting_usb(None)
+                logging.info("  ✓ PARANOIC SECURITY MODE ENABLED.")
+                logging.info("    → Auto-decrypt OFF, password hidden, USB_ID hidden.")
+                update_paranoic_mode(1)
+            else:
+                logging.info("  → Cancelled.")
 
 def monitor_usb(stop_event: threading.Event):
     """Monitors USB device connections and triggers auto-decrypt."""
@@ -409,6 +644,39 @@ def monitor_usb(stop_event: threading.Event):
                             # Mode 2: auto-decrypt disabled
                             logging.info("  → Auto-decrypt is OFF. Use menu option 7.")
 
+                        elif auto_mode == 3:
+                            # Mode 3: U2F Flipper Zero — авторизация при подключении
+                            logging.info("  → USB обнаружена. Авторизация через Flipper Zero...")
+                            if not _U2F_AVAILABLE:
+                                logging.error("  ❌ U2F модуль недоступен.")
+                            elif not vault_exists():
+                                logging.error("  ❌ U2F хранилище не найдено. Пункт 11.")
+                            else:
+                                # Проверяем нужен ли PIN
+                                info = vault_info()
+                                pin = None
+                                if info and info.get("pin_required"):
+                                    # Сигналим input-потоку для запроса PIN
+                                    with _pending_device_lock:
+                                        _pending_device = device
+                                    _pending_password_ready.clear()
+                                    _pending_password_event.set()
+                                    if _pending_password_ready.wait(timeout=120):
+                                        pin = _pending_password if _pending_password else None
+                                    else:
+                                        logging.warning("  → Таймаут ожидания PIN (120с).")
+                                        continue
+                                    if not pin:
+                                        logging.info("  → Отменено пользователем.")
+                                        continue
+
+                                key = _get_key_via_u2f(pin)
+                                if key:
+                                    logging.info("  → Расшифровка USB через Flipper U2F...")
+                                    decrypt_usb(device, key)
+                                else:
+                                    logging.error("  ❌ Не удалось получить ключ через U2F.")
+
                     elif action == 'remove' and is_valid:
                         # Emergency disconnect — check journal
                         journal = OperationJournal.load(fingerprint)
@@ -457,18 +725,11 @@ def main():
         monitor_thread = threading.Thread(target=monitor_usb, args=(stop_event,), daemon=True)
         monitor_thread.start()
 
-        logging.info(" Daemon started. Waiting for USB devices...")
-        logging.info("your settings:")
-        usb_id = get_setting_usb()
-        password = get_setting_pass()
-        password_setting = get_password_setting()
-        auto_mode = get_auto_decrypt_mode()
-        logging.info(f"  VALID USB_ID          : {usb_id}")
-        logging.info(f"  CRYPTO METHOD         : {password} ({'AES-256-GCM' if password == 0 else 'ChaCha20-Poly1305'})")
-        logging.info(f"  PASSWORD VIEW         : {password_setting}")
-        logging.info(f"  AUTO DECRYPT MODE     : {auto_mode} ({AUTO_DECRYPT_NAMES.get(auto_mode, '?')})")
-
+        
+       #logging.info(" Daemon started. Waiting for USB devices...")
+        #logging.info(f" Welcome to [bold cyan]Crypto-USB Daemon[/bold cyan]!\n")
         # Check for interrupted sessions at startup
+        usb_id = get_setting_usb()
         if usb_id and OperationJournal.exists(usb_id):
             journal = OperationJournal.load(usb_id)
             if journal and journal.is_interrupted:

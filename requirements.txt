@@ -3,3 +3,6 @@ pyudev
 cryptography
 bleak
 fido2
+rich
+pyfiglet
+dbus-python

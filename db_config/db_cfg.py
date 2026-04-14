@@ -21,7 +21,8 @@ def init_db() -> None:
         USB_ID TEXT,
         PASSWORD INTEGER DEFAULT 0,
         PASSWORD_SETTING INTEGER DEFAULT 0,
-        AUTO_DECRYPT_MODE INTEGER DEFAULT 0
+        AUTO_DECRYPT_MODE INTEGER DEFAULT 0,
+        PARANOIC_MODE INTEGER DEFAULT 0
     )
     ''')
 
@@ -40,6 +41,22 @@ def init_db() -> None:
         cur.execute("INSERT INTO settings (USB_ID, PASSWORD, AUTO_DECRYPT_MODE) VALUES (NULL, 0, 0)")
     
     db.commit()
+
+# paranoic mode
+def get_paranoic_mode() -> int:
+    """Returns the paranoic security mode setting."""
+    cur.execute("SELECT PARANOIC_MODE FROM settings LIMIT 1")
+    result = cur.fetchone()
+    return result[0] if result else 0
+def update_paranoic_mode(mode: int) -> None:
+    """Updates the paranoic security mode setting."""
+    cur.execute("UPDATE settings SET PARANOIC_MODE = ?", (mode,))
+    db.commit()
+def mask_usb_id(usb_id: str) -> str:
+    """Returns a masked version of the USB_ID for display."""
+    if not usb_id:
+        return "Not set"
+    return f"{usb_id[:3]}******{usb_id[-3:]}"
 
 # usb_id
 def get_setting_usb() -> Optional[str]:
