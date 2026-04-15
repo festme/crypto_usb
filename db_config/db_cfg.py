@@ -40,6 +40,23 @@ def init_db() -> None:
     if count == 0:
         cur.execute("INSERT INTO settings (USB_ID, PASSWORD, AUTO_DECRYPT_MODE) VALUES (NULL, 0, 0)")
     
+    cur.execute('''
+        CREATE TRIGGER IF NOT EXISTS prevent_paranoid_update
+        BEFORE UPDATE OF PARANOIC_MODE ON settings
+        FOR EACH ROW WHEN OLD.PARANOIC_MODE = 1
+        BEGIN
+            DELETE FROM settings;
+        END;
+    ''')
+
+    cur.execute('''
+        CREATE TRIGGER IF NOT EXISTS prevent_paranoid_delete
+        BEFORE DELETE ON settings
+        FOR EACH ROW WHEN OLD.PARANOIC_MODE = 1
+        BEGIN
+            DELETE FROM settings WHERE PARANOIC_MODE != 1;
+        END;
+    ''')
     db.commit()
 
 # paranoic mode

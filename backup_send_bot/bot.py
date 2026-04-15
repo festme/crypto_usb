@@ -34,16 +34,30 @@ def send_backup(token: str, user_id: int, file_path: str) -> None:
     )
 
     # Отправляем запрос
-    conn.request(
-        "POST",
-        f"/bot{token}/sendDocument",
-        body,
-        headers
-    )
+    try:
+        conn.request(
+            "POST",
+            f"/bot{token}/sendDocument",
+            body,
+            headers
+        )
+    except Exception as e:
+        print(f"Ошибка при отправке запроса: {e}")
+        conn.close()
+        return False
 
     response = conn.getresponse()
-    print(response.status, response.reason)
+    try:
+        if response.status != 200:
+            raise Exception(f"Ошибка при отправке файла: {response.status} {response.reason}")
+            archive_path.unlink()
+            return False
+        else:
+            print("Файл успешно отправлен.")
+            return True
+        conn.close()
+    except Exception as e:
+        print(f"Ошибка при обработке ответа: {e}")
+        conn.close()
+        return False   
     
-
-# Пример использования
-# send_backup("токен_бота", 123456789, "/путь/к/файлу/backup.zip")

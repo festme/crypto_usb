@@ -268,9 +268,9 @@ def user_input(stop_event: threading.Event):
 
         state_valid_usb_plugged = status_valid_usb()
         if state_valid_usb_plugged:
-            user_command = console.input("[bold green]✓ STATUS: valid_USB detected[/bold green] > ").strip()
+            user_command = console.input("[bold green]✓ STATUS: valid flash drive plugged[/bold green] > ").strip()
         else:   
-            user_command = console.input("[bold red]✗ STATUS: no valid_USB[/bold red] > ").strip()
+            user_command = console.input("[bold red]✗ STATUS: no valid flash drive plugged[/bold red] > ").strip()
         if user_command == "?":
             _show_menu()
         elif user_command == "0":
@@ -611,20 +611,30 @@ def user_input(stop_event: threading.Event):
             else:
                 logging.error("  ❌ Не удалось удалить хранилище.")
         elif user_command == "14":
-            logging.info("  🛡 PARANOIC SECURITY MODE:")
-            logging.info("    - Auto-decrypt disabled (mode 2)")
-            logging.info("    - Password visibility forced to HIDDEN (0)")
-            logging.info("    - USB_ID reset (no valid USB)")
-            confirm = input("  Enable PARANOIC SECURITY MODE? (y/n): ").strip().lower()
+            if get_paranoic_mode() == 1:
+                console.print("[#9e9e9e]  → PARANOIC SECURITY MODE is already enabled.[/#9e9e9e]")
+                continue
+            console.print("\n  [bold #9e9e9e]☠ PARANOIC SECURITY MODE ☠[/bold #9e9e9e]")
+            console.print("  [dim]──────────────────────────[/dim]")
+            console.print("  [red]  ✗  Auto-decrypt [bold]disabled[/bold] [dim](mode 2)[/dim][/red]")
+            console.print("  [red]  ✗  Password visibility forced to [bold]HIDDEN (0)[/bold][/red]")
+            console.print("  [red]  ✗  USB_ID [bold]hidden[/bold] [dim](no valid USB shown)[/dim][/red]")
+            console.print("  [dim]──────────────────────────[/dim]")
+            confirm = console.input("[#9e9e9e]Enable PARANOIC SECURITY MODE? (y/n): [/#9e9e9e]").strip().lower()
             if confirm == "y" or confirm == "":
-                update_auto_decrypt_mode(2)
-                update_password_setting(0)
-                update_setting_usb(None)
-                logging.info("  ✓ PARANOIC SECURITY MODE ENABLED.")
-                logging.info("    → Auto-decrypt OFF, password hidden, USB_ID hidden.")
-                update_paranoic_mode(1)
+                pre_choice = console.input("  [red]⚠ WARNING: This action cannot be undone. It will hide all sensitive data. Confirm? (y/n): [/red]").strip().lower()
+                if pre_choice != "y":
+                    console.print("  [#9e9e9e]→ Cancelled.[/#9e9e9e]")
+                    continue
+                elif pre_choice == "y" or pre_choice == "":
+                    update_auto_decrypt_mode(2)
+                    update_password_setting(0)
+                    #update_setting_usb(None)
+                    console.print("[bold green]✓ PARANOIC SECURITY MODE ENABLED[/bold green]")
+                    console.print("[bold green]    → Auto-decrypt OFF, password hidden, USB_ID hidden.[/bold green]")
+                    update_paranoic_mode(1)
             else:
-                logging.info("  → Cancelled.")
+                console.print("  [#9e9e9e]→ Cancelled.[/#9e9e9e]")
 
 def monitor_usb(stop_event: threading.Event):
     """Monitors USB device connections and triggers auto-decrypt."""

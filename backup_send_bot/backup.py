@@ -15,7 +15,6 @@ def main():
     user_id = int(input("Введите ID пользователя для отправки бэкапа: "))
     backup_dir = Path("backups")
     make_backup(backup_dir, token, user_id)
-    print("Бэкап успешно отправлен.")
 
 def make_backup(backup_dir: Path, token: str, user_id: int) -> None:
     """Создаёт zip-архив с ключом шифрования и отправляет его в Telegram.
@@ -44,7 +43,10 @@ def make_backup(backup_dir: Path, token: str, user_id: int) -> None:
         zf.comment = "Резервная копия ключа шифрования. Не передавать третьим лицам.".encode("utf-8")
 
     # Отправляем архив в Telegram
-    send_backup(token, user_id, str(archive_path))
-
+    if send_backup(token, user_id, str(archive_path)):
+        print("Бэкап успешно отправлен.")
+    else:
+        print("Ошибка при отправке бэкапа.")
+    
     # Удаляем архив после отправки
     archive_path.unlink()
